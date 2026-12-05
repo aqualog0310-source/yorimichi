@@ -424,7 +424,8 @@ function resumeGame(g){if(g.finished){showResult(g);return;}if(!g.plan||!validRo
 const openNewSetup=$('newBtn').onclick;
 $('newBtn').onclick=async()=>{if(!draftReady)return;if(draftRecord){if(!window.confirm('前回の一時記録を削除して新しい冒険を始めますか？ 履歴に保存済みの記録は残ります。'))return;if(!await discardDraft())return;}openNewSetup();};
 $('homeBtn').onclick=()=>{if(game){pauseGame();return;}screen('home');refreshResume();};
-$('playExit').onclick=pauseGame;$('checkGoal').onclick=checkGoal;$('manualGoal').onclick=()=>{if(game&&window.confirm('ゴールに到着したことを自己申告しますか？'))noteGoal(game,'manual');};$('finishEarly').onclick=()=>{if(!game)return;const message=(photoBusy?'判定・読み込み中の未確定写真は含まれません。':'')+'今日の冒険を終えますか？ 発見済みの写真は結果に残ります。';if(window.confirm(message))finishGame(game.goalArrival?'clear':'early');};
+$('playExit').onclick=pauseGame;$('checkGoal').onclick=checkGoal;$('manualGoal').onclick=()=>{if(game&&window.confirm('ゴールに到着したことを自己申告しますか？'))noteGoal(game,'manual');};function requestFinish(){if(!game||game.finished)return;const message=(photoBusy?'判定・読み込み中の未確定写真は含まれません。':'')+'今日の冒険を終えますか？ 発見済みの写真は結果に残ります。';if(window.confirm(message))finishGame(game.goalArrival?'clear':'early');}
+$('finishEarly').onclick=requestFinish;$('finishTop').onclick=requestFinish;
 $('resumeAdventure').onclick=()=>{if(draftRecord&&!game)resumeGame(draftRecord);};$('resultHome').onclick=()=>{screen('home');refreshResume();};$('discardResult').onclick=async()=>{if(window.confirm('今回の写真と記録を削除しますか？')&&await discardDraft())screen('home');};
 // Initialize only after all extensions are defined.
 restore();syncFields();updateButtons();refreshResume();
