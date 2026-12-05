@@ -1,3 +1,15 @@
+【Ver.0.7.0 / 2026-12-05】
+APIキー入力不要化（運営者の初回設定が必要）
+1. Geoapifyのyorimichiプロジェクトで公開Web用の新しいAPIキーを作成。
+2. Allowed HTTP referrersに https://aqualog0310-source.github.io/ を許可する制限を設定。正規表現を使う場合の候補は ^https://aqualog0310-source\.github\.io(/.*)?$ 。UIの入力方式に従って保存。IP制限は設定不要。CORS設定だけではアクセス制限にならない。
+3. map-config.js の geoapifyBrowserKey の空欄に、制限設定済みの新しいキーを入力。
+4. index.html / app.js / map-config.js / README.txt をGitHub mainにアップロード。その他の既存ファイルは維持。
+5. 公開後、新しいプライベートブラウザで地名検索・徒歩ルート・スポット検索・カラー地図を確認。既存端末のローカルキーより公開キーを優先する。
+6. 旧キーは新キーの動作確認後、利用先がなければ削除。Usage & statisticsで使用量を監視する。
+公開ブラウザキーは第三者から閲覧可能。referrer制限は完全な不正防止ではない。制限なしのキーは公開しない。
+キー未設定の間は従来通り端末ごとの手動入力が利用できる。Firebase・履歴・写真・ゲームのデータ構造は変更なし。
+公式: https://myprojects.geoapify.com/help/api-keys/
+
 よりみち。 Ver.0.4.1 / 2026-12-05
 
 【Ver.0.4.1 / 2026-12-05】
