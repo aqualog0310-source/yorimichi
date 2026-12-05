@@ -58,3 +58,8 @@
 
 /* v0.9.2 photo quest */
 .mission-heading{margin:1.4rem 0 .35rem}.mission-tools{display:grid;gap:.5rem;margin-top:.75rem}.mission-tools select{width:100%;min-width:0;max-width:100%;font-size:.95rem}.mission-tools button{margin:0}.extra-card .mission-tools{border-top:1px solid var(--line,#dddcd4);padding-top:.75rem}
+
+/* v0.9.3 */
+.journey-mode-settings{margin-bottom:1.2rem;padding-bottom:1rem;border-bottom:1px solid #dedfd6}.journey-mode-settings select,.journey-mode-settings input,#loopChoice{width:100%}.journey-mode-settings [hidden],#walkDistanceSettings[hidden],.walk-nav-buttons button[hidden],.map-legend span[hidden],.step[hidden]{display:none!important}.journey-mode-settings label{margin-top:.6rem}.map-pin.start span{white-space:nowrap}
+
+.walk-nav.free-journey .walk-nav-buttons{grid-template-columns:repeat(5,minmax(0,1fr))}
