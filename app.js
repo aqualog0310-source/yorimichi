@@ -8,7 +8,7 @@ let mapExpanded=false;
 let points={start:null,goal:null}, active='start', map=null,tiles=null,markers={}, routeLayer=null, route=null, routeEpoch=0, searches={start:0,goal:0};
 const fields=['explore','difficulty','count','detour','goalRule','timeLimit'];
 function screen(name){if(mapExpanded)expandMap(false);for(const n of ['home','setup','summary'])$(n).hidden=n!==name;window.scrollTo(0,0);if(name==='setup'){initMap();if(map)setTimeout(()=>map.invalidateSize(),80)}}
-function initMap(){if(map)return;if(!window.L){$('map').textContent='地図ライブラリを読み込めません。緯度・経度で地点を指定できます。';return;}map=L.map('map',{minZoom:5,maxZoom:19}).setView([35.1709,136.8815],12);setTiles();L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);map.on('click',e=>{if(active)setPoint(active,e.latlng.lat,e.latlng.lng)});map.on('locationerror',()=>{});refreshMarkers();if(route)showRoute({type:"Feature",geometry:route.geometry,properties:{}});renderSpotMap();}
+function initMap(){if(map)return;if(!window.L){$('map').textContent='地図ライブラリを読み込めません。緯度・経度で地点を指定できます。';return;}map=L.map('map',{minZoom:5,maxZoom:19}).setView([35.1709,136.8815],12);setTiles();L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);map.on('click',e=>{if(active)setPoint(active,e.latlng.lat,e.latlng.lng)});map.on('locationerror',()=>{});refreshMarkers();if(route)showRoute({type:"Feature",geometry:route.geometry,properties:{}});renderSpotMap();if(spotSelection.length&&routeLayer)fitRoute();map.on("moveend zoomend resize",layoutSpotLabels);}
 let tileEpoch=0;
 const osmCredit='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const ofmCredit='<a href="https://openfreemap.org/">OpenFreeMap</a> | © <a href="https://openmaptiles.org/">OpenMapTiles</a> | '+osmCredit;
@@ -73,7 +73,7 @@ function expandMap(on){
   $('expandMap').textContent=mapExpanded?'閉じる':'全画面';$('expandMap').setAttribute('aria-expanded',String(mapExpanded));
   if(map)requestAnimationFrame(()=>{map.invalidateSize();if(routeLayer)fitRoute();else if(points.start||points.goal)fitPoints();});
 }
-function fitRoute(){if(!map||!routeLayer)return;const b=routeLayer.getBounds();for(const p of Object.values(points))if(p)b.extend([p.lat,p.lon]);if(spotLayer&&spotLayer.getBounds().isValid())b.extend(spotLayer.getBounds());if(b.isValid())map.fitBounds(b,{padding:[52,50],maxZoom:18});}
+function fitRoute(){if(!map||!routeLayer)return;const b=routeLayer.getBounds();for(const p of Object.values(points))if(p)b.extend([p.lat,p.lon]);if(spotLayer&&spotLayer.getBounds().isValid())b.extend(spotLayer.getBounds());if(b.isValid())map.fitBounds(b,{padding:[52,54],maxZoom:18,animate:false});}
 function showRoute(feature){if(routeLayer)map.removeLayer(routeLayer);routeLayer=L.featureGroup([
   L.geoJSON(feature,{interactive:false,style:{color:'#ffffff',weight:10,opacity:1,lineCap:'round',lineJoin:'round'}}),
   L.geoJSON(feature,{interactive:false,style:{color:'#2176e5',weight:6,opacity:1,lineCap:'round',lineJoin:'round'}})
@@ -171,7 +171,7 @@ $('mapStyle').value=mapStyle;$('mapStyle').onchange=()=>{const v=$('mapStyle').v
 // v0.2.0: route corridor discovery (no invented locations)
 const spotGroups={art:['tourism.attraction.artwork'],history:['tourism.sights.building','tourism.sights.memorial','tourism.sights.archaeological_site','tourism.sights.castle','tourism.sights.ruines','tourism.sights.tower'],nature:['leisure.park','tourism.attraction.viewpoint'],religion:['tourism.sights.place_of_worship'],odd:['tourism.attraction.clock','tourism.attraction.fountain','tourism.sights.memorial.locomotive','tourism.sights.memorial.railway_car','tourism.sights.memorial.aircraft','tourism.sights.memorial.ship','tourism.sights.lighthouse','tourism.sights.windmill']};
 const spotLabels={art:'街のアート',history:'歴史の手がかり',nature:'緑・風景',religion:'祈りの場所',odd:'ちょっと珍しいもの'};
-let spotEpoch=0,spotBusy=false,spotLayer=null,spotCandidates=[],spotSelection=[],spotMeta=null;
+let spotEpoch=0,spotBusy=false,spotLayer=null,spotCandidates=[],spotSelection=[],spotMeta=null,spotLabelLayer=null,spotVisuals=[];
 const rad=Math.PI/180;
 function meters(a,b){const dLat=(b[1]-a[1])*rad,dLon=(b[0]-a[0])*rad;const h=Math.sin(dLat/2)**2+Math.cos(a[1]*rad)*Math.cos(b[1]*rad)*Math.sin(dLon/2)**2;return 12742000*Math.asin(Math.sqrt(Math.min(1,h)));}
 function routeSegments(geometry){const lines=geometry?.type==='LineString'?[geometry.coordinates]:geometry?.type==='MultiLineString'?geometry.coordinates:[];let total=0;const segments=[];for(const line of lines){for(let i=1;i<line.length;i++){const a=line[i-1],b=line[i];if(!a||!b||!a.slice(0,2).every(Number.isFinite)||!b.slice(0,2).every(Number.isFinite))continue;const len=meters(a,b);if(len>0){segments.push({a,b,len,offset:total});total+=len;}}}return {segments,total};}
@@ -182,16 +182,62 @@ function classifySpot(cats,enabled){return ['odd','art','history','religion','na
 function spotType(cats,group){const has=k=>cats.some(c=>categoryMatch(c,k));const pairs=[['tourism.attraction.artwork.mural','壁画'],['tourism.attraction.artwork.statue','銅像・像'],['tourism.attraction.artwork.sculpture','彫刻'],['tourism.attraction.artwork','アート作品'],['tourism.attraction.clock','時計'],['tourism.attraction.fountain','噴水'],['tourism.sights.memorial.locomotive','機関車の記念物'],['tourism.sights.memorial.railway_car','鉄道車両の記念物'],['tourism.sights.memorial.aircraft','航空機の記念物'],['tourism.sights.memorial.ship','船の記念物'],['tourism.sights.place_of_worship.shrine','神社'],['tourism.sights.place_of_worship.temple','寺院'],['tourism.sights.place_of_worship','礼拝施設'],['tourism.sights.memorial','記念碑・記念物'],['tourism.sights.archaeological_site','遺跡'],['tourism.sights.building','建築物'],['tourism.attraction.viewpoint','展望地点'],['leisure.park','公園・庭園']];return pairs.find(([k])=>has(k))?.[1]||spotLabels[group];}
 function buildCandidates(rows,path,detour,enabled,endpoints){const candidates=[];const seen=new Set();for(const r of rows){if(!Number.isFinite(r.lat)||!Number.isFinite(r.lon)||Math.abs(r.lat)>90||Math.abs(r.lon)>180)continue;const cats=Array.isArray(r.categories)?r.categories.filter(c=>typeof c==='string'):[];const group=classifySpot(cats,enabled);if(!group)continue;const raw=r.datasource?.raw||{};const access=String(raw.access||r.access||'').toLowerCase();if(/^(private|no|customers|permit|members|delivery|restricted|military)$/.test(access)||raw.military||cats.some(c=>/^(military|building\.residential)/.test(c)))continue;const p=[r.lon,r.lat];if(endpoints.some(e=>meters(p,[e.lon,e.lat])<45))continue;const pos=corridorPosition(p,path);if(pos.distance>detour)continue;const name=String(raw['name:ja']||r.name||raw.name||'').trim();const type=spotType(cats,group);const id=String(r.place_id||r.datasource?.raw?.osm_id&&`${raw.osm_type||''}:${raw.osm_id}`||`${r.lat.toFixed(5)},${r.lon.toFixed(5)}:${type}`);if(seen.has(id))continue;seen.add(id);const priority={odd:5,art:5,history:4,religion:3,nature:2}[group];candidates.push({id,lat:r.lat,lon:r.lon,name:name||type+'（名称未登録）',type,group,distance:Math.round(pos.distance),along:pos.along,score:priority*20+(name?8:0)-pos.distance/Math.max(1,detour)*30,source:'Geoapify',categories:cats});}return candidates.sort((a,b)=>b.score-a.score||a.distance-b.distance||a.id.localeCompare(b.id));}
 function selectSpots(candidates,count,total){const chosen=[];const remaining=candidates.slice();while(chosen.length<count&&remaining.length){let best=-Infinity,index=-1;for(let i=0;i<remaining.length;i++){const s=remaining[i];if(chosen.some(c=>meters([s.lon,s.lat],[c.lon,c.lat])<30))continue;const spacing=chosen.length?Math.min(...chosen.map(c=>Math.abs(c.along-s.along))):total;const diversity=chosen.some(c=>c.group===s.group)?0:12;const score=s.score+diversity+Math.min(25,spacing/Math.max(100,total/count)*18);if(score>best){best=score;index=i;}}if(index<0)break;chosen.push(remaining.splice(index,1)[0]);}return chosen.sort((a,b)=>a.along-b.along);}
-function clearSpotLayer(){if(spotLayer&&map)map.removeLayer(spotLayer);spotLayer=null;}
+function clearSpotLayer(){if(map){if(spotLayer)map.removeLayer(spotLayer);if(spotLabelLayer)map.removeLayer(spotLabelLayer);}spotLayer=null;spotLabelLayer=null;spotVisuals=[];$('mapSpotCount').textContent='探索候補';}
 function invalidateSpots(message=''){spotEpoch++;spotBusy=false;spotCandidates=[];spotSelection=[];spotMeta=null;clearSpotLayer();$('spotList').replaceChildren();$('spotDebug').replaceChildren();$('spotDetails').open=false;$('spotDetails').hidden=true;$('spotStats').hidden=true;$('spotStatus').textContent=message;updateSpotButton();}
 function updateSpotButton(){const b=$('spotBtn');if(!b)return;b.disabled=!route||!key||spotBusy;b.textContent=spotBusy?'探索スポットを検索中…':'探索スポットを探す';}
-function renderSpots(){const list=$('spotList'),debug=$('spotDebug');list.replaceChildren();debug.replaceChildren();$('spotStats').hidden=false;$('spotStats').textContent=`選定 ${spotSelection.length} / ${$('count').value} 件　｜　検索候補 ${spotMeta?.candidateCount??spotCandidates.length} 件`;const reveal=$('explore').value==='all';for(const [i,s] of spotSelection.entries()){const row=document.createElement('div');row.className='spot-row';const num=document.createElement('span');num.className='spot-number';num.textContent=String(i+1).padStart(2,'0');const text=document.createElement('div');const title=document.createElement('strong');title.textContent=reveal?s.name:'秘密のスポット '+(i+1);const detail=document.createElement('small');detail.textContent=`${spotLabels[s.group]} ・ 基準ルートから約${s.distance}m`;text.append(title,detail);row.append(num,text);list.append(row);const d=document.createElement('div');d.className='spot-debug-row';d.textContent=`${i+1}. ${s.name}｜${s.type}｜${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`;debug.append(d);}$('spotDetails').hidden=!spotSelection.length;renderSpotMap();}
-function renderSpotMap(){clearSpotLayer();if(!map||!spotSelection.length||!window.L)return;const reveal=$('explore').value==='all'||$('spotDetails').open;const layers=spotSelection.map((s,i)=>{if(reveal){const m=L.marker([s.lat,s.lon],{icon:L.divIcon({className:'spot-pin-wrap',html:`<span class="spot-pin">${i+1}</span>`,iconSize:[26,26],iconAnchor:[13,13]})});const p=document.createElement('div');p.textContent=s.name;m.bindPopup(p);return m;} // intentionally broad approximate area, not exact marker
-const lat=s.lat+((i%2)?1:-1)*.00038,lon=s.lon+((i%3)-1)*.00038;return L.circle([lat,lon],{radius:130,color:'#ad864d',weight:1.5,dashArray:'5 4',fillColor:'#d9bd85',fillOpacity:.15,interactive:false});});spotLayer=L.featureGroup(layers).addTo(map);}
+function renderSpots(){const list=$('spotList'),debug=$('spotDebug');list.replaceChildren();debug.replaceChildren();$('spotStats').hidden=false;$('spotStats').textContent=`選定 ${spotSelection.length} / ${$('count').value} 件　｜　検索候補 ${spotMeta?.candidateCount??spotCandidates.length} 件`;const reveal=$('explore').value==='all';for(const [i,s] of spotSelection.entries()){const row=document.createElement('button');row.type='button';row.className='spot-row spot-row-button';row.setAttribute('aria-label',`スポット${i+1}の探索範囲を地図で見る`);row.onclick=()=>focusSpot(i);const num=document.createElement('span');num.className='spot-number';num.textContent=String(i+1).padStart(2,'0');const text=document.createElement('div');const title=document.createElement('strong');title.textContent=reveal?s.name:'秘密のスポット '+(i+1);const detail=document.createElement('small');detail.textContent=`${spotLabels[s.group]} ・ 基準ルートから約${s.distance}m`;text.append(title,detail);const arrow=document.createElement('span');arrow.className='spot-row-arrow';arrow.setAttribute('aria-hidden','true');arrow.textContent='›';row.append(num,text,arrow);list.append(row);const d=document.createElement('div');d.className='spot-debug-row';d.textContent=`${i+1}. ${s.name}｜${s.type}｜${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`;debug.append(d);}$('spotDetails').hidden=!spotSelection.length;renderSpotMap();if(map&&routeLayer&&spotSelection.length)fitRoute();}
+// Place number badges independently of the circles. This preserves every area's location
+// even when circles overlap; leaders connect displaced numbers to their own area centers.
+function spotLabelPositions(centers,obstacles,size){
+  const used=obstacles.slice(),out=[];
+  const inside=p=>p.x>=18&&p.y>=18&&p.x<=size.x-18&&p.y<=size.y-18;
+  const free=p=>used.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>= (q.gap||34));
+  for(const c of centers){
+    if(!inside(c)){out.push(c);continue;}
+    const choices=[c];
+    for(let r=36;r<=180;r+=18){for(let k=0;k<16;k++){const a=k*Math.PI/8;choices.push({x:c.x+Math.cos(a)*r,y:c.y+Math.sin(a)*r});}}
+    let p=choices.find(p=>inside(p)&&free(p));
+    if(!p){for(let y=18;y<=size.y-18&&!p;y+=34)for(let x=18;x<=size.x-18;x+=34)if(free({x,y})){p={x,y};break;}}
+    p=p||c;used.push(p);out.push(p);
+  }
+  return out;
+}
+function layoutSpotLabels(){
+  if(!map||!spotLabelLayer||!spotVisuals.length)return;
+  const centers=spotVisuals.map(v=>map.latLngToContainerPoint(v.center));
+  const obstacles=Object.values(points).filter(Boolean).map(p=>{const q=map.latLngToContainerPoint([p.lat,p.lon]);return {x:q.x,y:q.y-22,gap:44};});
+  const positions=spotLabelPositions(centers,obstacles,map.getSize());
+  spotVisuals.forEach((v,i)=>{const p=positions[i],c=centers[i];const loc=map.containerPointToLatLng(L.point(p.x,p.y));v.marker.setLatLng(loc);v.leader.setLatLngs(Math.hypot(p.x-c.x,p.y-c.y)>5?[v.center,loc]:[]);});
+}
+function renderSpotMap(){
+  clearSpotLayer();if(!map||!spotSelection.length||!window.L)return;
+  const reveal=$('explore').value==='all'||$('spotDetails').open;
+  spotLayer=L.featureGroup().addTo(map);spotLabelLayer=L.layerGroup().addTo(map);
+  for(const [i,s] of spotSelection.entries()){
+    const number=String(i+1).padStart(2,'0');
+    // Use only the existing obfuscated center in secret mode, never the exact POI.
+    const center=reveal?[s.lat,s.lon]:[s.lat+((i%2)?1:-1)*.00038,s.lon+((i%3)-1)*.00038];
+    const area=reveal?L.circleMarker(center,{radius:5,color:'#9f7941',weight:2,fillColor:'#fff',fillOpacity:1,interactive:false}):L.circle(center,{radius:130,color:'#ad864d',weight:1.5,dashArray:'5 4',fillColor:'#d9bd85',fillOpacity:.12,interactive:false});
+    area.addTo(spotLayer);
+    const leader=L.polyline([],{color:'#87652f',weight:1.5,opacity:.9,interactive:false}).addTo(spotLabelLayer);
+    const title=reveal?s.name:`秘密のスポット ${i+1}`;
+    const marker=L.marker(center,{icon:L.divIcon({className:'spot-pin-wrap',html:`<span class="spot-pin">${number}</span>`,iconSize:[32,32],iconAnchor:[16,16]}),title,alt:title,zIndexOffset:800,bubblingMouseEvents:false}).addTo(spotLabelLayer);
+    const popup=document.createElement('div');popup.textContent=title;marker.bindPopup(popup,{autoPan:false});
+    spotVisuals.push({center,area,marker,leader,reveal});
+  }
+  $('mapSpotCount').textContent=`探索候補 ${spotVisuals.length}件`;
+  layoutSpotLabels();
+}
+function focusSpot(i){
+  if(!map)return;const v=spotVisuals[i];if(!v)return;
+  if(v.reveal)map.setView(v.center,17,{animate:false});else map.fitBounds(v.area.getBounds(),{padding:[48,48],maxZoom:18,animate:false});
+  layoutSpotLabels();v.marker.openPopup();
+  if(!mapExpanded)$('mapFrame').scrollIntoView({block:'center',behavior:'smooth'});
+}
 async function discoverSpots(){if(!route||!key||spotBusy)return;const enabled=[...$('categories').querySelectorAll('input:checked')].map(e=>e.value);if(!enabled.length){$('spotStatus').textContent='スポットの種類を1つ以上選んでください。';return;}const path=routeSegments(route.geometry);if(!path.total){$('spotStatus').textContent='徒歩ルートを再取得してください。';return;}if(path.total>30000){$('spotStatus').textContent='試作版では30km以下の徒歩ルートで検索できます。';return;}invalidateSpots();const epoch=spotEpoch;spotBusy=true;updateSpotButton();const detour=Number($('detour').value),count=Number($('count').value);const endpoints=[points.start,points.goal];const samples=corridorSamples(path,detour);const categories=[...new Set(enabled.flatMap(g=>spotGroups[g]||[]))].join(',');let rows=[],failed=0,limited=0,lastError='';for(let i=0;i<samples.length;i++){if(epoch!==spotEpoch)return;$('spotStatus').textContent=`ルート周辺を検索中… ${i+1}/${samples.length}`;const s=samples[i];try{const data=await request('places',{categories,filter:`circle:${s.lon},${s.lat},${s.radius}`,bias:`proximity:${s.lon},${s.lat}`,lang:'ja',limit:100},'v2');if(epoch!==spotEpoch)return;const found=placesRows(data);if(found.length>=100)limited++;rows.push(...found);}catch(e){if(epoch!==spotEpoch)return;failed++;lastError=e.message;if(/HTTP (401|403|429)/.test(lastError)){failed=samples.length;break;}}}if(epoch!==spotEpoch)return;spotBusy=false;updateSpotButton();if(failed===samples.length){$('spotStatus').textContent=`スポット検索に失敗しました（${lastError||'通信エラー'}）。APIキー・利用枠・通信をご確認ください。`;return;}spotCandidates=buildCandidates(rows,path,detour,enabled,endpoints);spotSelection=selectSpots(spotCandidates,count,path.total);spotMeta={detour,enabled,count,samples:samples.length,failed,limited};renderSpots();$('spotStatus').textContent=(spotSelection.length<count?`目標数に足りません。範囲や種類を変更して再検索できます。`:'探索候補を選定しました。')+(failed?' 一部の範囲は取得できませんでした。':'')+(limited?' 一部の検索結果は取得上限に達しました。':'')+' 地図データに基づく候補です。現地の通行・撮影可否を確認してください。';}
 
 $('spotBtn').onclick=discoverSpots;
-$('spotDetails').addEventListener('toggle',renderSpotMap);
+$('spotDetails').addEventListener('toggle',()=>{renderSpotMap();if(map&&routeLayer&&spotSelection.length)fitRoute();});
 for(const id of ['count','detour','categories'])$(id).addEventListener('change',()=>invalidateSpots('条件が変わりました。探索スポットを再検索してください。'));
 $('explore').addEventListener('change',()=>{if(spotMeta)renderSpots()});
 restore();syncFields();updateButtons();
