@@ -63,3 +63,4 @@
 .journey-mode-settings{margin-bottom:1.2rem;padding-bottom:1rem;border-bottom:1px solid #dedfd6}.journey-mode-settings select,.journey-mode-settings input,#loopChoice{width:100%}.journey-mode-settings [hidden],#walkDistanceSettings[hidden],.walk-nav-buttons button[hidden],.map-legend span[hidden],.step[hidden]{display:none!important}.journey-mode-settings label{margin-top:.6rem}.map-pin.start span{white-space:nowrap}
 
 .walk-nav.free-journey .walk-nav-buttons{grid-template-columns:repeat(5,minmax(0,1fr))}
+.walk-live{font-size:.85rem;color:#435b48;font-weight:600;margin:8px 0;overflow-wrap:anywhere}.walk-trace{display:block;width:100%;max-height:320px;background:#f0f2eb;border:1px solid #d5dcd0;border-radius:10px;margin:12px 0}.result-stats strong{overflow-wrap:anywhere}.result-stats{row-gap:18px}
