@@ -9,3 +9,6 @@
 
 /* v0.1.3: compact confirmed location and clean navigation map */
 .step{margin-bottom:14px;align-items:start}.step label{margin-bottom:4px}.step .dot{margin-top:7px}.step .inputrow{gap:6px}.step input.confirmed{font-weight:600;color:#24392c;background:#f5f7f3;border-color:#e3e8df;text-overflow:ellipsis}.step .inputrow button{min-width:58px;font-size:13px;padding:9px 12px}.results button strong,.results button small{display:block}.results button strong{font-weight:600;font-size:15px}.results button small{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.45}.map-frame{border-radius:12px}#map{height:clamp(380px,58vh,530px);background:#eaf0e8}.map-frame .maplibregl-canvas{outline:none}.map-frame .leaflet-control-attribution{font-size:10px}.map-frame .maplibregl-ctrl-attrib{display:none}.maptools button{min-height:36px}.map-pin{filter:drop-shadow(0 1px 3px #233c3340)}.map-pin span{border-radius:13px}.map-legend{padding:7px 6px}.map-head{padding:7px 8px}@media(max-width:370px){#map{height:380px}.map-head{gap:4px}}
+
+/* v0.1.4: confirmed names remain directly editable */
+.step input.confirmed{cursor:text}.step input.confirmed:focus{background:#fff;outline:2px solid #90a38a;outline-offset:1px}
