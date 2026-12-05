@@ -380,7 +380,7 @@ let photoModelPromise=null,photoBusy=false;
 function bounded(promise,ms=45000){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('確認に時間がかかっています。自己申告で記録することもできます。')),ms);})]).finally(()=>clearTimeout(timer));}
 function broadSpot(s){return (s.quality||spotQuality(s.type,legacySpotName(s)))!=='high';}
 function photoSubject(s){const q=s.quality||spotQuality(s.type,legacySpotName(s));return q==='low'||q==='excluded'?`${s.type||'見どころ'}の好きな風景・案内表示`:s.type+'（対象そのもの、または名称・案内表示）';}
-function photoLabels(s){const target=s.aiTarget||PHOTO_TYPES[s.type]||PHOTO_GROUP[s.group]||PHOTO_GROUP.odd;if(s.aiTarget)return [...new Set([target,...PHOTO_DECOYS.filter(x=>x!==target),...MISSION_DECOYS.filter(x=>x!==target)])];return [target,...PHOTO_DECOYS,...['a statue or outdoor sculpture','a Japanese religious building','a public park or garden','a mural on a wall','a clock or fountain'].filter(x=>x!==target&&!(s.group==='art'&&/statue|sculpture|mural/.test(x))&&!(s.group==='religion'&&/religious/.test(x))&&!(s.group==='nature'&&/park/.test(x))&&!(s.type==='時計'||s.type==='噴水'?/clock|fountain/.test(x):false))];}
+function photoLabels(s){const target=s.aiTarget||PHOTO_TYPES[s.type]||PHOTO_GROUP[s.group]||PHOTO_GROUP.odd;if(s.aiTarget)return [...new Set([target,...MISSION_DECOYS.filter(x=>x!==target)])];return [target,...PHOTO_DECOYS,...['a statue or outdoor sculpture','a Japanese religious building','a public park or garden','a mural on a wall','a clock or fountain'].filter(x=>x!==target&&!(s.group==='art'&&/statue|sculpture|mural/.test(x))&&!(s.group==='religion'&&/religious/.test(x))&&!(s.group==='nature'&&/park/.test(x))&&!(s.type==='時計'||s.type==='噴水'?/clock|fountain/.test(x):false))];}
 function evaluatePhotoScores(results,target){if(!Array.isArray(results)||!results.length)return {state:'uncertain'};const ranked=results.filter(r=>typeof r.label==='string'&&Number.isFinite(r.score)).sort((a,b)=>b.score-a.score);const match=ranked.find(x=>x.label===target);if(!match||ranked.length<2)return {state:'uncertain'};const rival=ranked.find(x=>x.label!==target);const margin=match.score-(rival?.score??1);return {state:ranked[0].label===target&&match.score>=.35&&margin>=.12?'match':ranked[0].label!==target&&ranked[0].score-match.score>=.20?'mismatch':'uncertain'};}
 function evaluatePhotoGPS(s,p){if(!p||!Number.isFinite(p.accuracy)||p.accuracy<0||p.accuracy>50||!Number.isFinite(p.lon)||!Number.isFinite(p.lat))return {state:'uncertain'};const distance=meters([p.lon,p.lat],[s.lon,s.lat]);return {state:distance<=80?'near':distance-p.accuracy>80?'far':'uncertain',distance:Math.round(distance)};}
 function photoDecision(ai,gps){if(ai.state==='mismatch'||gps.state==='far')return 'retry';if(ai.state==='match'&&gps.state==='near')return 'accept';return 'hold';}
@@ -404,15 +404,391 @@ const originalInvalidateSpots=invalidateSpots;invalidateSpots=function(message='
 
 
 // v0.4.1: one resumable local adventure, bonus photo stamps and finish conditions.
-const MISSION_CATALOG=[
- {id:'flowers',title:'道端の花を見つけよう',aiTarget:'flowers growing outdoors or in a flower planter'},
- {id:'red',title:'赤い郵便ポストを探そう',aiTarget:'a red postal mailbox or postbox on a street'},
- {id:'stairs',title:'屋外の階段を見つけよう',aiTarget:'outdoor stairs or steps'},
- {id:'bike',title:'自転車を見つけよう',aiTarget:'a bicycle parked outdoors'},
- {id:'clock',title:'街の時計を探そう',aiTarget:'a public outdoor clock or clock tower'}
+// v0.9.2: stable catalog order (append only; multiplayer keys depend on it).
+const MISSION_CATALOG=
+[
+ {
+  "id": "red",
+  "title": "赤い郵便ポストを見つけよう！",
+  "aiTarget": "a red postal mailbox or postbox on a street",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "stairs",
+  "title": "屋外の階段を見つけよう！",
+  "aiTarget": "outdoor stairs or steps",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "bike",
+  "title": "自転車を見つけよう！",
+  "aiTarget": "a bicycle parked outdoors",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "clock",
+  "title": "街の時計を見つけよう！",
+  "aiTarget": "a public outdoor clock or clock tower",
+  "category": "街のアイテム",
+  "spotType": "時計"
+ },
+ {
+  "id": "manhole",
+  "title": "マンホールのふたを見つけよう！",
+  "aiTarget": "a round manhole cover on the ground",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "vending",
+  "title": "自動販売機を見つけよう！",
+  "aiTarget": "an outdoor vending machine",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "bench",
+  "title": "ベンチを見つけよう！",
+  "aiTarget": "an outdoor bench",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "sign",
+  "title": "面白い看板を見つけよう！",
+  "aiTarget": "an outdoor sign with an interesting design",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "mirror",
+  "title": "カーブミラーを見つけよう！",
+  "aiTarget": "a convex traffic safety mirror on a pole",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "streetlight",
+  "title": "街灯を見つけよう！",
+  "aiTarget": "an outdoor street lamp",
+  "category": "街のアイテム"
+ },
+ {
+  "id": "flowers",
+  "title": "道端の花を見つけよう！",
+  "aiTarget": "flowers growing outdoors or in a flower planter",
+  "category": "小さな自然"
+ },
+ {
+  "id": "tree",
+  "title": "大きな木を見つけよう！",
+  "aiTarget": "a large tree outdoors",
+  "category": "小さな自然"
+ },
+ {
+  "id": "leaf",
+  "title": "形が面白い葉っぱを見つけよう！",
+  "aiTarget": "a distinctive shaped plant leaf",
+  "category": "小さな自然"
+ },
+ {
+  "id": "grass",
+  "title": "アスファルトの隙間に生える草を見つけよう！",
+  "aiTarget": "grass growing through cracks in pavement",
+  "category": "小さな自然"
+ },
+ {
+  "id": "bird",
+  "title": "街の鳥を見つけよう！",
+  "aiTarget": "a bird outdoors",
+  "category": "小さな自然"
+ },
+ {
+  "id": "pine",
+  "title": "松の木を見つけよう！",
+  "aiTarget": "a pine tree",
+  "category": "小さな自然"
+ },
+ {
+  "id": "moss",
+  "title": "苔を見つけよう！",
+  "aiTarget": "green moss growing outdoors",
+  "category": "小さな自然"
+ },
+ {
+  "id": "fruit",
+  "title": "木の実を見つけよう！",
+  "aiTarget": "nuts or berries growing on a tree",
+  "category": "小さな自然"
+ },
+ {
+  "id": "planter",
+  "title": "植木鉢を見つけよう！",
+  "aiTarget": "an outdoor potted plant",
+  "category": "小さな自然"
+ },
+ {
+  "id": "fallen",
+  "title": "落ち葉を見つけよう！",
+  "aiTarget": "fallen leaves on the ground",
+  "category": "小さな自然"
+ },
+ {
+  "id": "statue",
+  "title": "人物や動物の像を見つけよう！",
+  "aiTarget": "an outdoor statue depicting a person or animal",
+  "category": "街の歴史・文化",
+  "spotType": "銅像・像"
+ },
+ {
+  "id": "memorial",
+  "title": "記念碑を見つけよう！",
+  "aiTarget": "an outdoor commemorative monument or memorial stone",
+  "category": "街の歴史・文化",
+  "spotType": "記念碑・記念物"
+ },
+ {
+  "id": "mural",
+  "title": "壁画を見つけよう！",
+  "aiTarget": "a mural painted on an outdoor wall",
+  "category": "街の歴史・文化",
+  "spotType": "壁画"
+ },
+ {
+  "id": "sculpture",
+  "title": "彫刻を見つけよう！",
+  "aiTarget": "an outdoor sculpture",
+  "category": "街の歴史・文化",
+  "spotType": "彫刻"
+ },
+ {
+  "id": "fountain",
+  "title": "噴水を見つけよう！",
+  "aiTarget": "an outdoor water fountain",
+  "category": "街の歴史・文化",
+  "spotType": "噴水"
+ },
+ {
+  "id": "torii",
+  "title": "鳥居を見つけよう！",
+  "aiTarget": "a Japanese torii gate",
+  "category": "街の歴史・文化"
+ },
+ {
+  "id": "lantern",
+  "title": "石灯籠を見つけよう！",
+  "aiTarget": "a Japanese stone lantern",
+  "category": "街の歴史・文化"
+ },
+ {
+  "id": "retro",
+  "title": "レトロな看板を見つけよう！",
+  "aiTarget": "a vintage outdoor shop sign",
+  "category": "街の歴史・文化"
+ },
+ {
+  "id": "tiles",
+  "title": "瓦屋根を見つけよう！",
+  "aiTarget": "a traditional Japanese tiled roof",
+  "category": "街の歴史・文化"
+ },
+ {
+  "id": "brick",
+  "title": "レンガ造りのものを見つけよう！",
+  "aiTarget": "a brick wall or brick structure outdoors",
+  "category": "街の歴史・文化"
+ },
+ {
+  "id": "blue",
+  "title": "青いものを見つけよう！",
+  "aiTarget": "a prominently blue object outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "yellow",
+  "title": "黄色いものを見つけよう！",
+  "aiTarget": "a prominently yellow object outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "green",
+  "title": "緑色の人工物を見つけよう！",
+  "aiTarget": "a green man-made object outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "pink",
+  "title": "ピンク色のものを見つけよう！",
+  "aiTarget": "a pink object or flower outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "white",
+  "title": "白いものを見つけよう！",
+  "aiTarget": "a prominently white object outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "round",
+  "title": "丸いものを見つけよう！",
+  "aiTarget": "a circular object outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "triangle",
+  "title": "三角形のものを見つけよう！",
+  "aiTarget": "a triangular object outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "heart",
+  "title": "ハート形のものを見つけよう！",
+  "aiTarget": "a heart shaped object or motif outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "animal",
+  "title": "動物をかたどったものを見つけよう！",
+  "aiTarget": "an animal shaped decoration or sign outdoors",
+  "category": "色と形"
+ },
+ {
+  "id": "stripe",
+  "title": "しま模様を見つけよう！",
+  "aiTarget": "a striped pattern on an outdoor object",
+  "category": "色と形"
+ },
+ {
+  "id": "bridge",
+  "title": "橋を見つけよう！",
+  "aiTarget": "a bridge outdoors",
+  "category": "街の風景"
+ },
+ {
+  "id": "rail",
+  "title": "線路を安全な場所から撮ろう！",
+  "aiTarget": "railway tracks viewed from a safe public place",
+  "category": "街の風景"
+ },
+ {
+  "id": "park",
+  "title": "公園の好きな風景を撮ろう！",
+  "aiTarget": "a scenic view of a public park or garden",
+  "category": "街の風景",
+  "spotType": "公園・庭園"
+ },
+ {
+  "id": "view",
+  "title": "見晴らしのよい景色を撮ろう！",
+  "aiTarget": "an open scenic view from a public viewpoint",
+  "category": "街の風景",
+  "spotType": "展望地点"
+ },
+ {
+  "id": "path",
+  "title": "小さな路地を見つけよう！",
+  "aiTarget": "a narrow public pedestrian street or alley",
+  "category": "街の風景"
+ },
+ {
+  "id": "map",
+  "title": "街の案内地図を見つけよう！",
+  "aiTarget": "an outdoor neighborhood map sign",
+  "category": "街の風景"
+ },
+ {
+  "id": "crosswalk",
+  "title": "横断歩道を歩道から撮ろう！",
+  "aiTarget": "a pedestrian crosswalk viewed from the sidewalk",
+  "category": "街の風景"
+ },
+ {
+  "id": "fence",
+  "title": "模様のある柵を見つけよう！",
+  "aiTarget": "a decorative patterned fence outdoors",
+  "category": "街の風景"
+ },
+ {
+  "id": "river",
+  "title": "水辺の風景を撮ろう！",
+  "aiTarget": "a river canal or pond landscape",
+  "category": "街の風景"
+ },
+ {
+  "id": "entrance",
+  "title": "特徴のある公共施設の入口を見つけよう！",
+  "aiTarget": "an exterior entrance of a public building",
+  "category": "街の風景"
+ },
+ {
+  "id": "sky",
+  "title": "空を見上げて撮ろう！",
+  "aiTarget": "a photograph looking upward at the sky",
+  "category": "写真の視点"
+ },
+ {
+  "id": "shadow",
+  "title": "面白い影を見つけよう！",
+  "aiTarget": "an interesting shadow cast outdoors",
+  "category": "写真の視点"
+ },
+ {
+  "id": "reflection",
+  "title": "反射している景色を撮ろう！",
+  "aiTarget": "a reflected outdoor scene in glass or water",
+  "category": "写真の視点"
+ },
+ {
+  "id": "light",
+  "title": "光と影の境目を撮ろう！",
+  "aiTarget": "contrasting sunlight and shadow outdoors",
+  "category": "写真の視点"
+ },
+ {
+  "id": "pattern",
+  "title": "繰り返す模様を見つけよう！",
+  "aiTarget": "a repeating geometric pattern outdoors",
+  "category": "写真の視点"
+ },
+ {
+  "id": "texture",
+  "title": "面白い質感を撮ろう！",
+  "aiTarget": "an interesting close-up outdoor texture",
+  "category": "写真の視点"
+ },
+ {
+  "id": "cloud",
+  "title": "形が面白い雲を見つけよう！",
+  "aiTarget": "a distinctively shaped cloud in the sky",
+  "category": "写真の視点"
+ },
+ {
+  "id": "contrast",
+  "title": "自然と人工物が並ぶ風景を撮ろう！",
+  "aiTarget": "plants next to a man-made outdoor structure",
+  "category": "写真の視点"
+ },
+ {
+  "id": "frame",
+  "title": "何かの隙間から見える景色を撮ろう！",
+  "aiTarget": "an outdoor view framed by an opening",
+  "category": "写真の視点"
+ },
+ {
+  "id": "letters",
+  "title": "面白い文字のデザインを見つけよう！",
+  "aiTarget": "interesting lettering on an outdoor sign",
+  "category": "写真の視点"
+ }
 ];
-const MISSION_DECOYS=['an indoor kitchen','a plate of food','a person taking a selfie','an empty parking lot','a car','a blank wall'];
-function makeMissions(){return MISSION_CATALOG.slice(0,3).map(x=>({...x,unlocked:true,found:false,kind:'mission'}));}
+const MISSION_SCHEME='catalog-v1';
+const MISSION_DECOYS=['an indoor kitchen','a plate of food','a person taking a selfie','an empty parking lot','a blank blurry image'];
+function missionTemplate(id){return MISSION_CATALOG.find(m=>m.id===id);}
+function missionWireId(id){const i=MISSION_CATALOG.findIndex(m=>m.id===id);return i<0?null:100+i;}
+function missionFromWireId(i){return MISSION_CATALOG[i-100];}
+function missionInstance(m){return {...m,unlocked:true,found:false,kind:'mission'};}
+function regionMatches(m,spots){return !!m.spotType&&(spots||[]).some(s=>s.type===m.spotType&&Number.isFinite(s.lat)&&Number.isFinite(s.lon));}
+function missionPool(g,except=null){const used=new Set((g.missions||[]).filter(m=>m!==except).map(m=>m.id));return MISSION_CATALOG.filter(m=>!used.has(m.id));}
+function randomMission(pool,random=Math.random){return pool.length?pool[Math.min(pool.length-1,Math.floor(random()*pool.length))]:null;}
+function makeMissions(spots=spotSelection,random=Math.random){const g={missions:[]};const local=MISSION_CATALOG.filter(m=>regionMatches(m,spots));if(local.length)g.missions.push(missionInstance(randomMission(local,random)));while(g.missions.length<3){const m=randomMission(missionPool(g),random);g.missions.push(missionInstance(m));}return g.missions;}
+function missionEditable(g){return !g.party||g.missionScheme===MISSION_SCHEME;}
+function changeMission(g,old,id){if(game!==g||g.finished||photoBusy||goalBusy||!missionEditable(g)||old?.found)return false;const pool=missionPool(g);const next=id?pool.find(m=>m.id===id):randomMission(pool);if(!next)return false;if(old&&!g.missions.includes(old))return false;if(old?.photo&&!window.confirm('未確定の写真を破棄してお題を入れ替えますか？'))return false;if(old)g.missions[g.missions.indexOf(old)]=missionInstance(next);else{if(g.missions.filter(m=>!m.found).length>=3)return false;g.missions.push(missionInstance(next));}renderGame();return true;}
+function missionPicker(g,old){const wrap=document.createElement('div');wrap.className='mission-tools';const pool=missionPool(g);const select=document.createElement('select');select.setAttribute('aria-label',old?'別のお題を選ぶ':'追加するお題を選ぶ');const placeholder=new Option('お題を自分で選ぶ…','');select.append(placeholder);for(const category of [...new Set(pool.map(m=>m.category))]){const group=document.createElement('optgroup');group.label=category;for(const m of pool.filter(m=>m.category===category))group.append(new Option(m.title+(regionMatches(m,g.spots)?'（周辺の地図情報あり）':''),m.id));select.append(group);}const choose=gameButton(old?'選んだお題に変更':'選んだお題を追加',()=>changeMission(g,old,select.value),'secondary');choose.disabled=true;select.disabled=photoBusy||goalBusy||!pool.length;select.onchange=()=>{choose.disabled=!select.value||photoBusy||goalBusy;};const shuffle=gameButton(old?'ランダムに入れ替える':'ランダムなお題を追加',()=>changeMission(g,old,null),'secondary');shuffle.disabled=photoBusy||goalBusy||!pool.length;wrap.append(select,choose,shuffle);return wrap;}
 let draftRecord=null,draftReady=false,draftDB=null,draftQueue=Promise.resolve(),saveSerial=0,goalBusy=false,pauseBusy=false,extraDraft=null;
 function openDraftDB(){if(!draftDB)draftDB=new Promise((resolve,reject)=>{if(!window.indexedDB){reject(Error('IndexedDB unavailable'));return;}const req=indexedDB.open('yorimichi.adventures',1);req.onupgradeneeded=()=>req.result.createObjectStore('records');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Storage blocked'));});return draftDB;}
 async function draftTransaction(mode,action){const db=await openDraftDB();return new Promise((resolve,reject)=>{const tx=db.transaction('records',mode);let req;try{req=action(tx.objectStore('records'));}catch(e){reject(e);return;}tx.oncomplete=()=>resolve(req?.result);tx.onerror=tx.onabort=()=>reject(tx.error||Error('Storage failure'));});}
@@ -427,11 +803,11 @@ function timeExpired(){return false;}
 function goalDecision(g,p){if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||!Number.isFinite(p.accuracy)||p.accuracy<0||p.accuracy>50)return 'uncertain';return meters([p.lon,p.lat],[g.plan.points.goal.lon,g.plan.points.goal.lat])<=80?'clear':'far';}
 function tickGame(){if(!game||game.finished)return;$('playClock').textContent=`経過 ${elapsedMinutes(game)}分`;}
 function renderBook(el,g){el.replaceChildren();const stamps=allStamps(g);if(!stamps.length){el.append(gameText('p','まだ写真スタンプはありません。','tiny muted'));return;}for(const s of stamps){const card=document.createElement('figure');card.className='book-photo';if(s.photo?.preview){const img=document.createElement('img');img.src=s.photo.preview;img.alt=s.title||'写真スタンプ';card.append(img);}card.append(gameText('figcaption',s.title||s.name||'自由発見'),gameText('small',{riddle:'謎解き',free:'自由発見',mission:'ミッション'}[s.kind]||'発見','tiny muted'));el.append(card);}}
-function makeExtraCard(g,s){const c=document.createElement('article');c.className='extra-card';c.append(gameText('h4',s.title));if(s.found){c.append(gameText('p','写真スタンプ獲得','stamp-success'));return c;}const controls=document.createElement('div');controls.className='riddle-buttons';for(const capture of [true,false]){const input=document.createElement('input');input.type='file';input.accept='image/*';input.hidden=true;if(capture)input.setAttribute('capture','environment');input.onchange=()=>chooseExtra(g,s,input.files?.[0]);const b=gameButton(capture?(s.photo?'撮り直す':'写真を撮る'):'写真を選ぶ',()=>input.click(),capture?'primary':'secondary');b.disabled=photoBusy||goalBusy;controls.append(input,b);}c.append(controls);if(s.photo){const img=document.createElement('img');img.src=s.photo.preview;img.alt='選んだ写真';img.className='stamp-photo';c.append(img);if(s.kind==='free'){const input=document.createElement('input');input.type='text';input.maxLength=60;input.placeholder='発見の名前（任意）';input.value=s.label||'';input.oninput=()=>{s.label=input.value;};c.append(input);}const b=gameButton(s.kind==='free'?'写真スタンプを獲得':'AIでミッションを判定',()=>acceptExtra(g,s),'primary');b.disabled=photoBusy||goalBusy;c.append(b);if(s.kind==='mission'){const manual=gameButton('自己申告で記録する',()=>manualExtra(g,s),'secondary');manual.disabled=photoBusy||goalBusy;c.append(manual);}}const status=gameText('p',s.message||(s.kind==='free'?'面白いと思ったものを撮影しよう。自己申告で獲得できます。':'写真の種類をAIで推定します。特定の場所への移動は不要です。'),'tiny muted');status.id='extra-status-'+s.id;c.append(status);return c;}
+function makeExtraCard(g,s){const c=document.createElement('article');c.className='extra-card';c.append(gameText('h4',s.title));if(s.kind==='mission'){c.append(gameText('p',(s.category||missionTemplate(s.id)?.category||'写真ミッション')+(regionMatches(missionTemplate(s.id)||s,g.spots)?' ・ 周辺の地図情報あり':''),'tiny muted'));}if(s.found){c.append(gameText('p','写真スタンプ獲得','stamp-success'));return c;}if(s.kind==='mission'&&s.skipped){c.append(gameText('p','今回は見送りました。','tiny muted'),gameButton('もう一度挑戦する',()=>{s.skipped=false;renderGame();},'secondary'));if(missionEditable(g))c.append(missionPicker(g,s));return c;}const controls=document.createElement('div');controls.className='riddle-buttons';for(const capture of [true,false]){const input=document.createElement('input');input.type='file';input.accept='image/*';input.hidden=true;if(capture)input.setAttribute('capture','environment');input.onchange=()=>chooseExtra(g,s,input.files?.[0]);const b=gameButton(capture?(s.photo?'撮り直す':'写真を撮る'):'写真を選ぶ',()=>input.click(),capture?'primary':'secondary');b.disabled=photoBusy||goalBusy;controls.append(input,b);}c.append(controls);if(s.photo){const img=document.createElement('img');img.src=s.photo.preview;img.alt='選んだ写真';img.className='stamp-photo';c.append(img);if(s.kind==='free'){const input=document.createElement('input');input.type='text';input.maxLength=60;input.placeholder='発見の名前（任意）';input.value=s.label||'';input.oninput=()=>{s.label=input.value;};c.append(input);}const b=gameButton(s.kind==='free'?'写真スタンプを獲得':'AIでミッションを判定',()=>acceptExtra(g,s),'primary');b.disabled=photoBusy||goalBusy;c.append(b);if(s.kind==='mission'){const manual=gameButton('自己申告で記録する',()=>manualExtra(g,s),'secondary');manual.disabled=photoBusy||goalBusy;c.append(manual);}}const status=gameText('p',s.message||(s.kind==='free'?'面白いと思ったものを撮影しよう。自己申告で獲得できます。':'写真の種類をAIで推定します。特定の場所への移動は不要です。'),'tiny muted');status.id='extra-status-'+s.id;c.append(status);if(s.kind==='mission'){if(missionEditable(g))c.append(missionPicker(g,s));const skip=gameButton('今回は見送る',()=>{if(game!==g||photoBusy||goalBusy||s.found)return;s.skipped=true;renderGame();},'ghost');skip.disabled=photoBusy||goalBusy;c.append(skip);}return c;}
 async function chooseExtra(g,s,file){if(!file||photoBusy||goalBusy||game!==g||g.finished||s.found)return;photoBusy=true;s.photo=null;s.message='写真を読み込み中…';renderGame();try{const photo=await bounded(preparePhoto(file),20000);if(game===g&&!g.finished){s.photo=photo;s.message='写真を確認してください。';}}catch(e){s.message=e.message||'画像を読み込めませんでした。';}finally{photoBusy=false;if(game===g)renderGame();}}
 function manualExtra(g,s){if(game!==g||g.finished||s.found||!s.photo||photoBusy||goalBusy)return;if(!window.confirm('お題に合う写真として自己申告で記録しますか？'))return;s.found=true;s.foundAt=Date.now();s.verification='自己申告';s.message='スタンプ獲得！';renderGame();}
 async function acceptExtra(g,s){if(game!==g||g.finished||s.found||!s.photo||photoBusy||goalBusy)return;if(timeExpired(g)){finishGame('expired');return;}photoBusy=true;let checking=true;s.message='判定中…';renderGame();try{const ai=s.kind==='mission'?await bounded(classifyPhoto(s.photo.blob,s,m=>{if(!checking||game!==g||!photoBusy||s.found)return;s.message=m;const el=$('extra-status-'+s.id);if(el)el.textContent=m;})):{state:'match'};if(game!==g||g.finished)return;if(timeExpired(g)){s.message='制限時間が終了しました。';return;}if(ai.state!=='match'){s.message=ai.state==='mismatch'?'AIではお題との一致を確認できませんでした。撮り直すか自己申告で記録できます。':'AIが十分に判別できませんでした。再試行か自己申告で記録できます。';return;}s.found=true;s.foundAt=Date.now();s.verification=s.kind==='free'?'自己申告':'AI種別（推定）';if(s.kind==='free'){g.extras.push({...s,title:s.label?.trim()||'自由発見 '+(g.extras.length+1)});extraDraft=null;}s.message='スタンプ獲得！';}catch{s.message='AI判定を利用できませんでした。再試行または自己申告で記録できます。';}finally{checking=false;photoBusy=false;if(game===g)renderGame();}}
-function renderExtras(g){const root=$('extraCards');root.replaceChildren();if(!extraDraft)extraDraft={id:'free',kind:'free',title:'自由発見',unlocked:true,found:false};root.append(makeExtraCard(g,extraDraft));for(const m of g.missions||[])root.append(makeExtraCard(g,m));renderBook($('stampBook'),g);}
+function renderExtras(g){const root=$('extraCards');root.replaceChildren();if(!extraDraft)extraDraft={id:'free',kind:'free',title:'自由発見',unlocked:true,found:false};root.append(makeExtraCard(g,extraDraft));const heading=gameText('h3','今日の写真ミッション');heading.className='mission-heading';root.append(heading,gameText('p','見つからなくても大丈夫。好きなお題に挑戦しよう。地図情報のないお題は存在を保証しません。','tiny muted'));for(const m of g.missions||[])root.append(makeExtraCard(g,m));if(missionEditable(g)&&g.missions.filter(m=>!m.found).length<3&&missionPool(g).length)root.append(missionPicker(g,null));else if(!missionEditable(g))root.append(gameText('p','旧バージョンで作成した部屋では同期のためお題は固定です。新しい部屋で入れ替えを利用できます。','tiny muted'));renderBook($('stampBook'),g);}
 const renderRiddleGame=renderGame;
 renderGame=function(){if(!game||game.finished)return;renderRiddleGame();const g=game,n=stampCount(g);$('playProgress').textContent=`発見 ${n}件 / 目安 ${g.target}`;$('playMeter').style.width=`${Math.min(100,n/g.target*100)}%`;$('playTarget').textContent=`謎解き ${g.spots.filter(s=>s.found).length}/${g.spots.length} ・ 自由発見 ${g.extras.length} ・ ミッション ${g.missions.filter(s=>s.found).length}`;$('playComplete').hidden=!g.spots.length||g.spots.some(s=>!s.found&&!s.skipped&&!s.revealed);$('goalCondition').textContent='発見数に関係なく、いつでも冒険を終了できます。ゴールに着いても探索を続けられます。';$('finishEarly').textContent=g.goalArrival?'今日の冒険を終える（到着済み）':'ここで冒険を終える';$('goalArrivalNotice').hidden=!g.goalArrival;if(g.goalArrival)$('goalArrivalNotice').textContent='ゴール到着確認済み。探索を続けても、終了してもOK。';if(g.goalArrival)$('goalStatus').textContent=g.goalArrival.method==='gps'?'GPSで到着確認済み。探索を続けることもできます。':'自己申告で到着確認済み。探索を続けることもできます。';$('checkGoal').disabled=goalBusy||photoBusy;$('playExit').disabled=goalBusy||photoBusy;$('finishEarly').disabled=false;$('manualGoal').disabled=false;renderExtras(g);queueDraft(g);tickGame();};
 // A pending riddle check must not award a stamp after the deadline.

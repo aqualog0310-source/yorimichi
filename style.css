@@ -55,3 +55,6 @@
 .finish-visible{width:100%;margin-top:14px!important;text-align:center} .walk-nav-buttons{grid-template-columns:repeat(6,minmax(0,1fr));gap:2px} .walk-nav-buttons #finishDock{background:#e7eee4;color:#304c36;font-weight:700} .walk-nav-buttons #finishDock span{color:#304c36}
 
 .spot-evidence{margin:12px 0;padding:12px;border:1px solid #e1e3da;border-radius:10px;background:#f7f7f2;overflow-wrap:anywhere}.spot-evidence img{display:block;width:100%;max-height:230px;object-fit:contain;border-radius:8px;margin:8px 0}.spot-evidence a{display:inline-block;margin:4px 8px 4px 0;color:#435b48;text-decoration:underline;font-size:.85rem}.spot-evidence p{margin:5px 0}
+
+/* v0.9.2 photo quest */
+.mission-heading{margin:1.4rem 0 .35rem}.mission-tools{display:grid;gap:.5rem;margin-top:.75rem}.mission-tools select{width:100%;min-width:0;max-width:100%;font-size:.95rem}.mission-tools button{margin:0}.extra-card .mission-tools{border-top:1px solid var(--line,#dddcd4);padding-top:.75rem}
