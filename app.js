@@ -2,31 +2,71 @@
 const $=id=>document.getElementById(id);
 const store={get(k){try{return localStorage.getItem(k)||''}catch{return ''}},set(k,v){try{localStorage.setItem(k,v);return true}catch{return false}},remove(k){try{localStorage.removeItem(k)}catch{}}};
 let key=store.get('yorimichi.apiKey');
-const mapStyles=['pale','std','smooth'];
-let mapStyle=store.get('yorimichi.mapStyle');if(!mapStyles.includes(mapStyle))mapStyle='pale';
+const mapStyles=['vector','simple','smooth'];
+let mapStyle=store.get('yorimichi.mapStyle');if(!mapStyles.includes(mapStyle))mapStyle='vector';
 let mapExpanded=false;
 let points={start:null,goal:null}, active='start', map=null,tiles=null,markers={}, routeLayer=null, route=null, routeEpoch=0, searches={start:0,goal:0};
 const fields=['explore','difficulty','count','detour','goalRule','timeLimit'];
 function screen(name){if(mapExpanded)expandMap(false);for(const n of ['home','setup','summary'])$(n).hidden=n!==name;window.scrollTo(0,0);if(name==='setup'){initMap();if(map)setTimeout(()=>map.invalidateSize(),80)}}
 function initMap(){if(map)return;if(!window.L){$('map').textContent='地図ライブラリを読み込めません。緯度・経度で地点を指定できます。';return;}map=L.map('map',{minZoom:5,maxZoom:19}).setView([35.1709,136.8815],12);setTiles();L.control.scale({imperial:false,position:'bottomleft'}).addTo(map);map.on('click',e=>{if(active)setPoint(active,e.latlng.lat,e.latlng.lng)});map.on('locationerror',()=>{});refreshMarkers();}
-function setTiles(){
-  if(!map)return;
-  if(tiles)map.removeLayer(tiles);
-  const gsi='出典：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
-  const geo='Powered by <a href="https://www.geoapify.com/">Geoapify</a> | © <a href="https://openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-  $('mapStyle').value=mapStyle;
-  if(mapStyle==='smooth'&&key){
-    const retina=window.devicePixelRatio>1?'@2x':'';
-    tiles=L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright-smooth/{z}/{x}/{y}'+retina+'.png?apiKey='+encodeURIComponent(key),{maxZoom:19,attribution:geo});
-  }else{
-    const type=mapStyle==='std'?'std':'pale';
-    tiles=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/'+type+'/{z}/{x}/{y}.png',{maxNativeZoom:18,maxZoom:19,attribution:gsi});
+let tileEpoch=0;
+const osmCredit='© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const ofmCredit='<a href="https://openfreemap.org/">OpenFreeMap</a> | © <a href="https://openmaptiles.org/">OpenMapTiles</a> | '+osmCredit;
+function customizeStyle(style, simple=false){
+  for(const layer of style.layers||[]){
+    const l=layer.layout|| (layer.layout={}), field=l['text-field'];
+    if(layer.type==='symbol'&&field&&/name/.test(JSON.stringify(field))){
+      l['text-field']=['coalesce',['get','name:ja'],['get','name'],['get','name:latin'],''];
+      l['text-allow-overlap']=false;
+      l['text-padding']=4;
+      layer.paint={...layer.paint,'text-halo-color':'#ffffff','text-halo-width':1.2};
+    }
+    // Hide minor address/house-number layers. Keep roads, transit, and major POI labels.
+    const id=layer.id.toLowerCase();
+    if(layer.type==='symbol'&&/housenumber|house.?number|address/.test(id))l.visibility='none';
+    if(simple&&layer.type==='symbol'&&/poi|shop/.test(id))l.visibility='none';
   }
-  $('tileStatus').textContent=mapStyle==='smooth'&&!key?'カラー地図にはAPIキーが必要です。淡色地図を表示しています。':'';
-  let failed=0;const current=tiles;
-  tiles.on('tileerror',()=>{if(tiles===current&&++failed>=3)$('tileStatus').textContent='地図の読み込みに失敗しました。地図の種類を切り替えるか、通信状況を確認してください。';});
-  tiles.on('tileload',()=>{if(tiles===current){failed=0;if(!(mapStyle==='smooth'&&!key))$('tileStatus').textContent='';}});
-  tiles.addTo(map);
+  return style;
+}
+function removeTiles(){if(tiles&&map){try{map.removeLayer(tiles)}catch(e){console.warn('Map layer cleanup failed',e)}}tiles=null;}
+function fallbackTiles(epoch,notice=''){
+  if(epoch!==tileEpoch||!map)return;
+  removeTiles();
+  if(key){
+    const retina=window.devicePixelRatio>1?'@2x':'';
+    tiles=L.tileLayer('https://maps.geoapify.com/v1/tile/osm-bright-smooth/{z}/{x}/{y}'+retina+'.png?apiKey='+encodeURIComponent(key),{maxZoom:19,attribution:'Powered by <a href="https://www.geoapify.com/">Geoapify</a> | © <a href="https://openmaptiles.org/">OpenMapTiles</a> | '+osmCredit});
+  }else{
+    tiles=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxNativeZoom:18,maxZoom:19,attribution:'出典：<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>'});
+  }
+  $('tileStatus').textContent=notice;
+  const current=tiles;let failed=0;
+  current.on('tileerror',()=>{if(tiles===current&&++failed>=3)$('tileStatus').textContent='地図を読み込めません。通信状況や地図設定を確認してください。';});
+  current.addTo(map);
+}
+async function setTiles(){
+  if(!map)return;
+  const epoch=++tileEpoch;$('mapStyle').value=mapStyle;
+  if(mapStyle==='smooth'){fallbackTiles(epoch);return;}
+  $('tileStatus').textContent='街歩き地図を読み込み中…';
+  if(!window.maplibregl||typeof L.maplibreGL!=='function'){fallbackTiles(epoch,'ベクター地図を利用できないため、予備地図を表示しています。');return;}
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+    const simple=mapStyle==='simple';
+    const res=await fetch('https://tiles.openfreemap.org/styles/'+(simple?'positron':'liberty'),{signal:controller.signal});
+    if(!res.ok)throw Error('map style '+res.status);
+    const style=customizeStyle(await res.json(),simple);
+    if(epoch!==tileEpoch)return;
+    removeTiles();
+    const layer=L.maplibreGL({style,interactive:false,attribution:ofmCredit,localIdeographFontFamily:'sans-serif'});
+    tiles=layer;layer.addTo(map);
+    const gl=layer.getMaplibreMap();
+    let loaded=false;
+    const fallbackTimer=setTimeout(()=>{if(!loaded&&epoch===tileEpoch&&tiles===layer)fallbackTiles(epoch,'街歩き地図が読み込めないため、予備地図を表示しています。');},15000);
+    gl.once('load',()=>{loaded=true;clearTimeout(fallbackTimer);if(epoch===tileEpoch&&tiles===layer)$('tileStatus').textContent='';});
+    if(gl.loaded()){loaded=true;clearTimeout(fallbackTimer);$('tileStatus').textContent='';}
+    gl.on('error',e=>{if(!loaded)console.warn('Vector map load error',e.error?.message||'');});
+  }catch(e){if(epoch===tileEpoch)fallbackTiles(epoch,'街歩き地図が読み込めないため、予備地図を表示しています。');}
+  finally{clearTimeout(timer)}
 }
 function expandMap(on){
   mapExpanded=Boolean(on);$('mapFrame').classList.toggle('expanded',mapExpanded);document.body.classList.toggle('map-expanded',mapExpanded);
@@ -39,7 +79,9 @@ function showRoute(feature){if(routeLayer)map.removeLayer(routeLayer);routeLayer
   L.geoJSON(feature,{interactive:false,style:{color:'#2176e5',weight:6,opacity:1,lineCap:'round',lineJoin:'round'}})
 ]).addTo(map);fitRoute();}
 function pick(type){active=type;$('pickStart').classList.toggle('selected',type==='start');$('pickGoal').classList.toggle('selected',type==='goal');$('mapHint').textContent=type?'地図をタップして'+(type==='start'?'出発地点':'ゴール')+'を指定。':'地図を自由に移動できます。地点を変更する場合は上のボタンを選択。';}
-function setPoint(type,lat,lon,name){if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return;searches[type]++;$(type+'Results').hidden=true;$(type+'Results').replaceChildren();points[type]={lat,lon,name:name||`${lat.toFixed(5)}, ${lon.toFixed(5)}`};$(type+'Query').value=name||'';$(type+'Chosen').textContent='選択済み：'+points[type].name;invalidateRoute();refreshMarkers();if(points.start&&points.goal)pick(null);else if(type==='start')pick('goal');else pick('start');updateButtons();}
+function shortName(name){return String(name||'').split(/[,，]/)[0].trim();}
+function renderPoint(type){const p=points[type],input=$(type+'Query'),btn=document.querySelector(`[data-search="${type}"]`);input.readOnly=!!p;input.classList.toggle('confirmed',!!p);if(p)input.value=p.name;btn.textContent=p?'変更':'検索';$(type+'Chosen').hidden=!!p;$(type+'Chosen').textContent=p?'':'未設定';}
+function setPoint(type,lat,lon,name,address){if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return;searches[type]++;$(type+'Results').hidden=true;$(type+'Results').replaceChildren();points[type]={lat,lon,name:shortName(name)||(type==='start'?'指定した出発地点':'指定したゴール'),address:address||name||''};renderPoint(type);invalidateRoute();refreshMarkers();if(points.start&&points.goal)pick(null);else if(type==='start')pick('goal');else pick('start');updateButtons();}
 function refreshMarkers(){if(!map)return;for(const type of ['start','goal']){if(markers[type]){map.removeLayer(markers[type]);delete markers[type];}const p=points[type];if(p){markers[type]=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'',html:`<div class="map-pin ${type}"><span>${type==='start'?'出発':'到着'}</span><i></i></div>`,iconSize:[52,41],iconAnchor:[26,38]}),title:type==='start'?'スタート':'ゴール'}).addTo(map);}}}
 function fitPoints(){if(!map)return;const p=Object.values(points).filter(Boolean);if(p.length===1)map.setView([p[0].lat,p[0].lon],16);else if(p.length===2)map.fitBounds(p.map(x=>[x.lat,x.lon]),{padding:[40,40],maxZoom:17});}
 function invalidateRoute(){routeEpoch++;route=null;if(routeLayer&&map){map.removeLayer(routeLayer);routeLayer=null}$('routeInfo').hidden=true;$('routeStatus').textContent='';$('routeBtn').textContent='徒歩ルートを確認する';}
@@ -50,11 +92,17 @@ function normalizePlace(value){return String(value||'').normalize('NFKC').toLowe
 function placeNames(r){const raw=r.datasource?.raw||{};return [r.name,r.address_line1,raw.name,raw['name:ja'],raw['official_name'],raw['alt_name']].flatMap(x=>String(x||'').split(';')).map(normalizePlace).filter(Boolean);}
 function matchPlace(q,r){
   const target=normalizePlace(q), names=placeNames(r), address=normalizePlace(r.formatted), locality=[r.city,r.town,r.municipality,r.county,r.state,r.district,r.suburb].map(normalizePlace).filter(Boolean);
+  // For station queries never accept a clinic/shop merely containing the station name.
+  const station=target.match(/^(.+)駅$/);const raw=r.datasource?.raw||{};
+  const railway=String([r.category,raw.railway,raw.public_transport].filter(Boolean).join(' '));
+  if(station){
+    if(/healthcare|dentist|clinic|commercial|shop|bus|tram/.test(railway))return 0;
+    if(names.includes(target))return 100;
+    if(names.includes(station[1])&&/railway|station|train|subway/.test(railway))return 98;
+    return 0;
+  }
   if(names.includes(target))return 100;
   if(names.some(n=>n.includes(target)))return 85;
-  // Station names in map data often omit the Japanese station suffix.
-  const station=target.match(/^(.+)駅$/);const railway=String([r.category,r.datasource?.raw?.railway,r.datasource?.raw?.public_transport].filter(Boolean).join(' '));
-  if(station&&names.includes(station[1])&&/railway|station|train|transport/.test(railway))return 95;
   // Require the same municipality for city hall aliases, not just the same suffix.
   const hall=target.match(/^(.+?)(市役所|区役所|町役場|村役場)$/);
   if(hall){const city=hall[1]+hall[2][0];if(locality.includes(city)&&names.some(n=>n===hall[2]||n.includes(target)))return 90;return 0;}
@@ -65,6 +113,7 @@ function matchPlace(q,r){
   return 0;
 }
 function rankPlaces(q,rows){const unique=new Map();for(const r of rows){if(!Number.isFinite(r.lat)||!Number.isFinite(r.lon))continue;const score=matchPlace(q,r);if(!score)continue;const id=r.place_id||`${r.lat.toFixed(5)},${r.lon.toFixed(5)}`;const old=unique.get(id);if(!old||score>old.score)unique.set(id,{r,score});}return [...unique.values()].sort((a,b)=>b.score-a.score||(a.r.distance??Infinity)-(b.r.distance??Infinity)||(b.r.rank?.confidence??0)-(a.r.rank?.confidence??0)).slice(0,6).map(x=>x.r);}
+function displayName(q,r){const raw=r.datasource?.raw||{};const name=String(raw['name:ja']||r.name||r.address_line1||shortName(r.formatted)||'指定地点');const target=normalizePlace(q),station=target.match(/^(.+)駅$/);if(station&&matchPlace(q,r)>=98)return q.trim();return shortName(name);}
 async function search(type){
   const q=$(type+'Query').value.trim(),epoch=++searches[type];
   if(!q){searchMessage(type,'地名を入力してください。');return}if(!key){searchMessage(type,'地図設定でAPIキーを入力するか、地図をタップしてください。');return}
@@ -76,8 +125,8 @@ async function search(type){
     let results=rankPlaces(q,data.results||[]);
     if(results.length<2){try{const extra=await request('geocode/autocomplete',params);if(epoch!==searches[type])return;results=rankPlaces(q,[...(data.results||[]),...(extra.results||[])]);}catch(e){if(!results.length)throw e;}}
     if(epoch!==searches[type])return;
-    if(!results.length){searchMessage(type,'一致する施設が見つかりませんでした。「愛知県 刈谷市役所」のように都道府県・市名を追加するか、地図から指定してください。');return}
-    const box=$(type+'Results');box.replaceChildren();for(const r of results){const b=document.createElement('button');const label=r.name&&!(r.formatted||'').includes(r.name)?[r.name,r.formatted].filter(Boolean).join(' / '):(r.formatted||r.name||`${r.lat}, ${r.lon}`);b.textContent=label;b.onclick=()=>{setPoint(type,r.lat,r.lon,label);fitPoints()};box.append(b)}box.hidden=false;
+    if(!results.length){searchMessage(type,'一致する施設が見つかりませんでした。都道府県・市名を追加するか、地図から指定してください。駅名と似た店舗は除外しています。');return}
+    const box=$(type+'Results');box.replaceChildren();for(const r of results){const b=document.createElement('button');const label=displayName(q,r);const main=document.createElement('strong');main.textContent=label;const detail=document.createElement('small');detail.textContent=r.address_line2||r.formatted||'';b.append(main);if(detail.textContent&&detail.textContent!==label)b.append(detail);b.onclick=()=>{setPoint(type,r.lat,r.lon,label,r.formatted);fitPoints()};box.append(b)}box.hidden=false;
   }catch(e){if(epoch===searches[type])searchMessage(type,e.message==='HTTP 401'?'APIキーが認証されませんでした。地図設定を確認してください。':'検索できませんでした。通信状況を確認するか、地図から指定してください。')}
 }
 async function getRoute(){if(!key){$('routeStatus').textContent='徒歩ルート検索には地図設定でAPIキーが必要です。';return}if(!points.start||!points.goal)return;const epoch=++routeEpoch;const a=points.start,b=points.goal;$('routeBtn').disabled=true;$('routeBtn').textContent='検索中…';$('routeStatus').textContent='';try{const data=await request('routing',{waypoints:`${a.lat},${a.lon}|${b.lat},${b.lon}`,mode:'walk',format:'geojson',units:'metric'});if(epoch!==routeEpoch)return;const f=data.features?.[0];if(!f?.geometry||!Number.isFinite(f.properties?.distance)||!Number.isFinite(f.properties?.time))throw Error('no route');if(map)showRoute(f);pick(null);route={distance:f.properties.distance,time:f.properties.time,geometry:f.geometry};$('routeInfo').textContent=`徒歩ルート：約 ${(route.distance/1000).toFixed(2)} km ・ 約 ${Math.ceil(route.time/60)} 分`;$('routeInfo').hidden=false;$('routeStatus').textContent='地図情報による推定値です。現地の安全・通行状況を優先してください。';}catch(e){if(epoch===routeEpoch)$('routeStatus').textContent='徒歩ルートを取得できませんでした。地点・APIキー・通信状況をご確認ください。';}finally{if(epoch===routeEpoch){$('routeBtn').textContent='徒歩ルートを確認する';updateButtons()}}}
@@ -85,10 +134,10 @@ function locate(){if(!navigator.geolocation){$('mapHint').textContent='位置情
 function syncFields(){$('detourValue').textContent=$('detour').value+' m';$('timeWrap').hidden=$('goalRule').value!=='timed'}
 function savedPlan(){return {schema:1,createdAt:new Date().toISOString(),points:JSON.parse(JSON.stringify(points)),route,settings:Object.fromEntries(fields.map(f=>[f,$(f).value])),categories:[...$('categories').querySelectorAll('input:checked')].map(x=>x.value)}}
 function savePlan(){if(!points.start||!points.goal||$('saveBtn').disabled)return;if($('goalRule').value==='timed'&&!$('timeLimit').checkValidity()){$('timeLimit').reportValidity();return}const plan=savedPlan();const stored=store.set('yorimichi.plan',JSON.stringify(plan));const el=$('summaryBody');el.replaceChildren();const rows=[['スタート',points.start.name],['ゴール',points.goal.name],['探索方式',$('explore').selectedOptions[0].textContent],['難易度',$('difficulty').selectedOptions[0].textContent],['目標スタンプ数',$('count').value+' 個'],['寄り道の許容範囲',$('detour').value+' m'],['徒歩ルート',route?`${(route.distance/1000).toFixed(2)} km / ${Math.ceil(route.time/60)} 分`:'未取得'],['保存先',stored?'このブラウザ':'一時表示のみ（保存不可）']];for(const [k,v] of rows){const row=document.createElement('div');row.className='summaryrow';const small=document.createElement('small');small.textContent=k;row.append(small,document.createTextNode(v));el.append(row)}screen('summary')}
-function restore(){try{const p=JSON.parse(store.get('yorimichi.plan'));if(p?.schema!==1)return;for(const type of ['start','goal']){const pt=p.points?.[type];if(pt&&Number.isFinite(pt.lat)&&Number.isFinite(pt.lon))setPoint(type,pt.lat,pt.lon,pt.name)}for(const f of fields){if(p.settings?.[f]!=null)$(f).value=p.settings[f]}if(Array.isArray(p.categories))for(const cb of $('categories').querySelectorAll('input'))cb.checked=p.categories.includes(cb.value);syncFields();}catch{}}
+function restore(){try{const p=JSON.parse(store.get('yorimichi.plan'));if(p?.schema!==1)return;for(const type of ['start','goal']){const pt=p.points?.[type];if(pt&&Number.isFinite(pt.lat)&&Number.isFinite(pt.lon))setPoint(type,pt.lat,pt.lon,pt.name,pt.address||pt.name)}for(const f of fields){if(p.settings?.[f]!=null)$(f).value=p.settings[f]}if(Array.isArray(p.categories))for(const cb of $('categories').querySelectorAll('input'))cb.checked=p.categories.includes(cb.value);syncFields();}catch{}}
 $('homeBtn').onclick=$('summaryHome').onclick=()=>screen('home');$('newBtn').onclick=()=>{screen('setup');fitPoints()};$('editBtn').onclick=()=>screen('setup');$('pickStart').onclick=()=>pick('start');$('pickGoal').onclick=()=>pick('goal');$('locateBtn').onclick=locate;$('routeBtn').onclick=getRoute;$('saveBtn').onclick=savePlan;$('detour').oninput=$('goalRule').onchange=syncFields;
 $('coordBtn').onclick=()=>{if(!$('lat').value.trim()||!$('lon').value.trim()||!$('lat').checkValidity()||!$('lon').checkValidity()){$('mapHint').textContent='有効な緯度・経度を入力してください。';return}const lat=Number($('lat').value),lon=Number($('lon').value);if(Math.abs(lat)>90||Math.abs(lon)>180){$('mapHint').textContent='緯度は±90、経度は±180の範囲で指定してください。';return}if(!active){$('mapHint').textContent='出発地点かゴールを選んでください。';return}setPoint(active,lat,lon);fitPoints()};
-for(const b of document.querySelectorAll('[data-search]'))b.onclick=()=>search(b.dataset.search);for(const type of ['start','goal']){$(type+'Query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search(type)}});$(type+'Query').addEventListener('input',()=>{searches[type]++;$(type+'Results').hidden=true;if(points[type]){points[type]=null;$(type+'Chosen').textContent='未設定';invalidateRoute();refreshMarkers();updateButtons();}});}
+for(const b of document.querySelectorAll('[data-search]'))b.onclick=()=>{const type=b.dataset.search,input=$(type+'Query');if(input.readOnly){input.readOnly=false;input.classList.remove('confirmed');b.textContent='検索';input.focus();input.select();return;}search(type)};for(const type of ['start','goal']){$(type+'Query').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();search(type)}});$(type+'Query').addEventListener('input',()=>{searches[type]++;$(type+'Results').hidden=true;if(points[type]){points[type]=null;renderPoint(type);invalidateRoute();refreshMarkers();updateButtons();}});}
 $('settingsBtn').onclick=()=>{$('apiKey').value=key;$('keyStatus').textContent='';$('settings').showModal()};$('saveKey').onclick=()=>{const v=$('apiKey').value.trim();if(!v){$('keyStatus').textContent='APIキーを入力してください。';return}key=v;const ok=store.set('yorimichi.apiKey',key);invalidateRoute();searches.start++;searches.goal++;setTiles();updateButtons();$('keyStatus').textContent=ok?'保存しました。':'このセッション内のみ利用できます。';$('settings').close()};$('clearKey').onclick=()=>{key='';store.remove('yorimichi.apiKey');$('apiKey').value='';invalidateRoute();searches.start++;searches.goal++;setTiles();updateButtons();$('keyStatus').textContent='削除しました。'};
 $('mapStyle').value=mapStyle;$('mapStyle').onchange=()=>{const v=$('mapStyle').value;if(!mapStyles.includes(v))return;mapStyle=v;store.set('yorimichi.mapStyle',v);setTiles()};$('expandMap').onclick=()=>expandMap(!mapExpanded);$('fitMap').onclick=()=>routeLayer?fitRoute():fitPoints();document.addEventListener('keydown',e=>{if(e.key==='Escape'&&mapExpanded)expandMap(false)});
 restore();syncFields();updateButtons();
