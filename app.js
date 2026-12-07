@@ -121,6 +121,28 @@ function updateButtons(){const ready=points.start&&points.goal;const distinct=re
 async function request(path,params,version='v1'){const u=new URL('https://api.geoapify.com/'+version+'/'+path);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);u.searchParams.set('apiKey',key);const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);try{const r=await fetch(u,{signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function searchMessage(type,message){const el=$(type+'Results');el.replaceChildren();const p=document.createElement('p');p.className='tiny muted';p.textContent=message;el.append(p);el.hidden=false;}
 function normalizePlace(value){return String(value||'').normalize('NFKC').toLowerCase().replace(/[\s,、，・。()（）「」\-‐]/g,'');}
+// Japanese postal addresses copied from a map often contain a postal code, full-width digits and variant dashes.
+function cleanAddressText(value){return String(value||'').normalize('NFKC').replace(/[‐‑‒–—―−ー]/g,(m,offset,all)=>/\d\s*$/.test(all.slice(0,offset))&&/^\s*\d/.test(all.slice(offset+1))?'-':m).replace(/\s*-\s*/g,'-').trim();}
+function japaneseAddress(q){
+  let text=cleanAddressText(q);const postal=text.match(/^〒?\s*(\d{3}-?\d{4})\s*/);if(postal)text=text.slice(postal[0].length);text=text.replace(/^〒\s*/, '').replace(/\s+/g,'');
+  const m=text.match(/^(?:(東京都|北海道|京都府|大阪府|[^\d]{2,3}県))?([^\d]+?[市区町村])([^\d]+?)(\d+(?:(?:丁目|番地|番|号|-)+\d+)*)(?:番地|番|号)?$/);
+  if(!m)return null;const nums=m[4].replace(/丁目|番地|番|号/g,'-').replace(/-+$/,'');
+  return {state:m[1]||'',city:m[2],street:m[3],number:nums,text:(m[1]||'')+m[2]+m[3]+nums,postcode:postal?postal[1].replace(/-/g,''):''};
+}
+function addressNumberText(value){return cleanAddressText(value).replace(/丁目|番地|番|号/g,'-').replace(/\s+/g,'').replace(/-+$/,'');}
+function japaneseAddressMatch(a,r){
+  if(r.country_code&&String(r.country_code).toLowerCase()!=='jp')return 0;
+  const fields=[r.formatted,r.address_line1,r.address_line2,r.street,r.city,r.town,r.municipality,r.county,r.state,r.district,r.suburb,r.name];
+  const area=fields.map(normalizePlace).join('|');if(!area.includes(normalizePlace(a.city))||!area.includes(normalizePlace(a.street)))return 0;
+  if(a.state&&r.state&&!normalizePlace(r.state).includes(normalizePlace(a.state)))return 0;
+  if(a.postcode&&r.postcode&&a.postcode!==String(r.postcode).replace(/\D/g,''))return 0;
+  const exact=(v)=>{const text=addressNumberText(v),escaped=a.number.replace(/-/g,'\\-');return new RegExp('(?:^|[^0-9-])'+escaped+'(?![0-9-])').test(text);};
+  const streetNumber=fields.some(v=>{const t=addressNumberText(v),i=t.indexOf(a.street);return i>=0&&exact(t.slice(i+a.street.length));});
+  const splitNumber=exact(r.housenumber)||exact(r.house_number);
+  const streetChome=fields.some(v=>{const t=addressNumberText(v),i=t.indexOf(a.street);return i>=0&&t.slice(i+a.street.length).match(/^\d+(?!\d)/)?.[0]===a.number.split('-')[0];});
+  const parts=a.number.split('-');const splitChome=parts.length>=3&&streetChome&&addressNumberText(r.housenumber||r.house_number)===parts.slice(1).join('-');
+  return streetNumber||splitNumber||splitChome?105:0;
+}
 function placeNames(r){const raw=r.datasource?.raw||{};return [r.name,r.address_line1,raw.name,raw['name:ja'],raw['official_name'],raw['alt_name'],raw['name:en'],raw['short_name'],raw['brand'],raw['brand:ja']].flatMap(x=>String(x||'').split(';')).map(normalizePlace).filter(Boolean);}
 function namedPlaceQuery(q){
   const text=String(q||'').trim().normalize('NFKC');
@@ -136,6 +158,7 @@ function stationKind(r){const raw=r.datasource?.raw||{}, info=[r.category,...(Ar
   return /public_transport\.(train|subway|light_rail|monorail|tram)|railway[._ ](station|halt)|\b(station|halt|train|subway|monorail|light_rail)\b/.test(info)?1:0;
 }
 function matchPlace(q,r){
+  const addressQuery=japaneseAddress(q);if(addressQuery)return japaneseAddressMatch(addressQuery,r);
   const target=normalizePlace(q), names=placeNames(r), address=normalizePlace(r.formatted), locality=[r.city,r.town,r.municipality,r.county,r.state,r.district,r.suburb].map(normalizePlace).filter(Boolean);
   const station=stationQuery(q);
   if(station){
@@ -183,7 +206,8 @@ async function stationFallback(q,params,ref,rows,isCurrent){
 }
 // Shared, bounded, user-triggered location lookup. No background polling or new provider/key.
 async function lookupPlaces(q,ref=null,isCurrent=()=>true){
-  const params={text:q,lang:'ja',limit:20,filter:'countrycode:jp',format:'json'};
+  const address=japaneseAddress(q);const query=address?.text||q;
+  const params={text:query,lang:'ja',limit:20,filter:'countrycode:jp',format:'json'};
   if(ref&&Number.isFinite(ref.lat)&&Number.isFinite(ref.lon))params.bias=`proximity:${ref.lon},${ref.lat}`;
   let rows=[],lastError=null,success=false;
   async function append(path,p,version='v1'){
@@ -191,9 +215,13 @@ async function lookupPlaces(q,ref=null,isCurrent=()=>true){
     try{const d=await request(path,p,version);if(!isCurrent())return;success=true;rows.push(...placesRows(d));}catch(e){lastError=e;}
   }
   await append('geocode/search',params);if(!isCurrent())return [];
-  let ranked=rankPlaces(q,rows);if(ranked.length>=2)return ranked;
+  let ranked=rankPlaces(q,rows);if(ranked.length>=2||(address&&ranked.length))return ranked;
   await append('geocode/autocomplete',params);if(!isCurrent())return [];
   ranked=rankPlaces(q,rows);
+  if(address){
+    if(!ranked.length){const {text,...common}=params;const structured={...common,city:address.city,street:address.street,housenumber:address.number};if(address.state)structured.state=address.state;await append('geocode/search',structured);if(!isCurrent())return [];ranked=rankPlaces(q,rows);}
+    if(!ranked.length&&!success&&lastError)throw lastError;return ranked;
+  }
   if(stationQuery(q)){
     if(!ranked.length){rows=await stationFallback(q,params,ref,rows,isCurrent);if(!isCurrent())return [];ranked=rankPlaces(q,rows);}
     return ranked;
@@ -214,7 +242,7 @@ async function lookupPlaces(q,ref=null,isCurrent=()=>true){
   return ranked;
 }
 function appendPlaceFallback(el,q){
-  const tip=document.createElement('p');tip.className='tiny muted';tip.textContent='店名が登録されていない場合は、住所で検索するか、地図上の位置を指定してください。';
+  const tip=document.createElement('p');tip.className='tiny muted';tip.textContent=japaneseAddress(q)?'番地まで一致する地点が見つかりません。別の地図で位置を確認し、地図上から指定してください。':'店名が登録されていない場合は、住所で検索するか、地図上の位置を指定してください。';
   const a=document.createElement('a');a.textContent='別の地図で店名・住所を確認（外部サイト）';a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);a.target='_blank';a.rel='noopener noreferrer';a.className='tiny';
   el.append(tip,a);el.hidden=false;
 }
