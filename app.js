@@ -121,7 +121,15 @@ function updateButtons(){const ready=points.start&&points.goal;const distinct=re
 async function request(path,params,version='v1'){const u=new URL('https://api.geoapify.com/'+version+'/'+path);for(const [k,v] of Object.entries(params))u.searchParams.set(k,v);u.searchParams.set('apiKey',key);const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),15000);try{const r=await fetch(u,{signal:controller.signal});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function searchMessage(type,message){const el=$(type+'Results');el.replaceChildren();const p=document.createElement('p');p.className='tiny muted';p.textContent=message;el.append(p);el.hidden=false;}
 function normalizePlace(value){return String(value||'').normalize('NFKC').toLowerCase().replace(/[\s,、，・。()（）「」\-‐]/g,'');}
-function placeNames(r){const raw=r.datasource?.raw||{};return [r.name,r.address_line1,raw.name,raw['name:ja'],raw['official_name'],raw['alt_name'],raw['name:en']].flatMap(x=>String(x||'').split(';')).map(normalizePlace).filter(Boolean);}
+function placeNames(r){const raw=r.datasource?.raw||{};return [r.name,r.address_line1,raw.name,raw['name:ja'],raw['official_name'],raw['alt_name'],raw['name:en'],raw['short_name'],raw['brand'],raw['brand:ja']].flatMap(x=>String(x||'').split(';')).map(normalizePlace).filter(Boolean);}
+function namedPlaceQuery(q){
+  const text=String(q||'').trim().normalize('NFKC');
+  // Split a municipality prefix only when there is a non-address suffix. Preserve the original query for geocoding.
+  const m=text.match(/^((?:[^\s　]{1,8}[都道府県]\s*)?[^\s　]{1,12}?[市区町村])\s+(.+)$/)||text.match(/^((?:[^\s　]{1,8}[都道府県])?[^\s　]{1,8}?市)([^\s　\d].*)$/);
+  if(m&&!/^[\d０-９]|丁目|番地|号$/.test(m[2]))return {area:m[1].trim(),name:m[2].trim()};
+  return {area:'',name:text};
+}
+function areaMatch(area,r){if(!area)return true;const n=normalizePlace(area);const parts=[r.formatted,r.city,r.town,r.municipality,r.county,r.state,r.district,r.suburb].map(normalizePlace);return parts.some(p=>p.includes(n))||parts.join('').includes(n);}
 function stationQuery(q){const tokens=String(q).trim().split(/[\s　]+/);const last=tokens.pop()||'';const match=last.match(/^(.+?)駅$/);return match?{base:match[1],target:normalizePlace(last),area:tokens.map(normalizePlace).filter(Boolean)}:null;}
 function stationKind(r){const raw=r.datasource?.raw||{}, info=[r.category,...(Array.isArray(r.categories)?r.categories:[]),raw.railway,raw.public_transport,raw.amenity,raw.shop,raw.healthcare,raw.building].filter(Boolean).join(' ').toLowerCase();
   if(/healthcare|dentist|clinic|commercial|shop|catering|restaurant|hospital|bus_stop|public_transport\.bus|public_transport\.platform|subway_entrance|subway\.entrance|tram_stop|railway\.platform|\bplatform\b/.test(info))return -1;
@@ -138,6 +146,7 @@ function matchPlace(q,r){
     if(kind===1&&names.includes(base))return 108;
     return 0;
   }
+  const named=namedPlaceQuery(q);if(named.area&&areaMatch(named.area,r)){const n=normalizePlace(named.name);if(names.includes(n))return 100;if(names.some(v=>v.includes(n)))return 85;}
   if(names.includes(target))return 100;
   if(names.some(n=>n.includes(target)))return 85;
   // Require the same municipality for city hall aliases, not just the same suffix.
@@ -151,7 +160,7 @@ function matchPlace(q,r){
 }
 function rankPlaces(q,rows){const unique=new Map();for(const r of rows){if(!Number.isFinite(r.lat)||!Number.isFinite(r.lon))continue;const score=matchPlace(q,r);if(!score)continue;const id=r.place_id||`${r.lat.toFixed(5)},${r.lon.toFixed(5)}`;const old=unique.get(id);if(!old||score>old.score)unique.set(id,{r,score});}return [...unique.values()].sort((a,b)=>b.score-a.score||(a.r.distance??Infinity)-(b.r.distance??Infinity)||(b.r.rank?.confidence??0)-(a.r.rank?.confidence??0)).slice(0,6).map(x=>x.r);}
 function displayName(q,r){const raw=r.datasource?.raw||{};const name=String(raw['name:ja']||r.name||r.address_line1||shortName(r.formatted)||'指定地点');const station=stationQuery(q);if(station&&matchPlace(q,r)>=100)return station.base+'駅';return shortName(name);}
-function placesRows(data){return (data.features||[]).map(f=>{const p=f.properties||{},c=f.geometry?.coordinates||[];return {...p,lat:p.lat??c[1],lon:p.lon??c[0]};});}
+function placesRows(data){if(Array.isArray(data?.results))return data.results;return (data?.features||[]).map(f=>{const p=f.properties||{},c=f.geometry?.coordinates||[];return {...p,lat:p.lat??c[1],lon:p.lon??c[0]};});}
 async function stationFallback(q,params,ref,rows,isCurrent){
   const station=stationQuery(q);if(!station)return rows;
   // Search station POIs by their stored name, independent of the address geocoder.
@@ -172,20 +181,52 @@ async function stationFallback(q,params,ref,rows,isCurrent){
   if(!successful&&lastError)throw lastError;
   return rows;
 }
+// Shared, bounded, user-triggered location lookup. No background polling or new provider/key.
+async function lookupPlaces(q,ref=null,isCurrent=()=>true){
+  const params={text:q,lang:'ja',limit:20,filter:'countrycode:jp',format:'json'};
+  if(ref&&Number.isFinite(ref.lat)&&Number.isFinite(ref.lon))params.bias=`proximity:${ref.lon},${ref.lat}`;
+  let rows=[],lastError=null,success=false;
+  async function append(path,p,version='v1'){
+    if(!isCurrent())return;
+    try{const d=await request(path,p,version);if(!isCurrent())return;success=true;rows.push(...placesRows(d));}catch(e){lastError=e;}
+  }
+  await append('geocode/search',params);if(!isCurrent())return [];
+  let ranked=rankPlaces(q,rows);if(ranked.length>=2)return ranked;
+  await append('geocode/autocomplete',params);if(!isCurrent())return [];
+  ranked=rankPlaces(q,rows);
+  if(stationQuery(q)){
+    if(!ranked.length){rows=await stationFallback(q,params,ref,rows,isCurrent);if(!isCurrent())return [];ranked=rankPlaces(q,rows);}
+    return ranked;
+  }
+  if(!ranked.length){
+    const named=namedPlaceQuery(q);
+    // Prefer exact or partial store names; never replace an unknown shop with a random nearby shop.
+    if(named.name.length>=2&&!/\d|丁目|番地/.test(named.name)){
+      const p={categories:'catering,commercial,service,leisure,tourism,healthcare,education,entertainment,accommodation',name:named.name,lang:'ja',limit:30,filter:'rect:122,20,154,46'};
+      if(params.bias)p.bias=params.bias;
+      const before=rows.length;await append('places',p,'v2');if(!isCurrent())return [];
+      // Search results must match both the facility name and the explicitly requested municipality, if given.
+      const namedRows=rows.slice(before).filter(r=>(!r.country_code||String(r.country_code).toLowerCase()==='jp')&&areaMatch(named.area,r)&&placeNames(r).some(n=>n.includes(normalizePlace(named.name))));
+      ranked=rankPlaces(q,namedRows);
+    }
+  }
+  if(!ranked.length&&!success&&lastError)throw lastError;
+  return ranked;
+}
+function appendPlaceFallback(el,q){
+  const tip=document.createElement('p');tip.className='tiny muted';tip.textContent='店名が登録されていない場合は、住所で検索するか、地図上の位置を指定してください。';
+  const a=document.createElement('a');a.textContent='別の地図で店名・住所を確認（外部サイト）';a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);a.target='_blank';a.rel='noopener noreferrer';a.className='tiny';
+  el.append(tip,a);el.hidden=false;
+}
 async function search(type){
   const q=$(type+'Query').value.trim(),epoch=++searches[type];
   const isCurrent=()=>epoch===searches[type];
   if(!q){searchMessage(type,'地名を入力してください。');return}if(!key){searchMessage(type,'地図設定でAPIキーを入力するか、地図をタップしてください。');return}
   searchMessage(type,'検索中…');
   const opposite=points[type==='goal'?'start':'goal'];const center=map?.getCenter();const ref=opposite|| (center?{lat:center.lat,lon:center.lng}:null);
-  const params={text:q,lang:'ja',limit:20,filter:'countrycode:jp',format:'json'};if(ref)params.bias=`proximity:${ref.lon},${ref.lat}`;
   try{
-    const data=await request('geocode/search',params);if(!isCurrent())return;
-    let rows=data.results||[],results=rankPlaces(q,rows);
-    if(results.length<2){try{const extra=await request('geocode/autocomplete',params);if(!isCurrent())return;rows=rows.concat(extra.results||[]);results=rankPlaces(q,rows);}catch(e){if(!results.length&&!stationQuery(q))throw e;}}
-    if(!isCurrent())return;
-    if(stationQuery(q)&&!results.length){rows=await stationFallback(q,params,ref,rows,isCurrent);if(!isCurrent())return;results=rankPlaces(q,rows);}
-    if(!results.length){searchMessage(type,stationQuery(q)?'該当する駅を確認できませんでした。都道府県・市名を空白で区切って追加するか、地図から指定してください。':'一致する施設が見つかりませんでした。都道府県・市名を追加するか、地図から指定してください。');return}
+    const results=await lookupPlaces(q,ref,isCurrent);if(!isCurrent())return;
+    if(!results.length){searchMessage(type,stationQuery(q)?'該当する駅を確認できませんでした。都道府県・市名を空白で区切って追加してください。':'一致する施設が見つかりませんでした。');appendPlaceFallback($(type+'Results'),q);return}
     const box=$(type+'Results');box.replaceChildren();for(const r of results){const b=document.createElement('button');const label=displayName(q,r);const main=document.createElement('strong');main.textContent=label;const detail=document.createElement('small');detail.textContent=r.address_line2||r.formatted||'';b.append(main);if(detail.textContent&&detail.textContent!==label)b.append(detail);b.onclick=()=>{setPoint(type,r.lat,r.lon,label,r.formatted);fitPoints()};box.append(b)}box.hidden=false;
   }catch(e){if(isCurrent())searchMessage(type,e.message==='HTTP 401'?(publishedMapKey?'地図サービスの認証に失敗しました。運営者にお知らせください。':'APIキーが認証されませんでした。地図設定を確認してください。'):'検索できませんでした。通信状況を確認するか、地図から指定してください。')}
 }
