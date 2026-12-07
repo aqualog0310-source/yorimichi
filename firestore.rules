@@ -39,7 +39,7 @@ service cloud.firestore {
    }
    match /shared/{docid} {
     allow read: if member(r);
-    allow create, update: if member(r) && ((docid == 'spots' && owner(r) && request.resource.data.keys().hasOnly(['payload']) && request.resource.data.payload is string && request.resource.data.payload.size() <= 180000) || (docid == 'destination' && request.resource.data.keys().hasOnly(['uid','name','lat','lon','at']) && request.resource.data.uid == request.auth.uid && request.resource.data.name is string && request.resource.data.name.size() <= 120 && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90 && request.resource.data.lon is number && request.resource.data.lon >= -180 && request.resource.data.lon <= 180 && request.resource.data.at is int));
+    allow create, update: if member(r) && ((docid == 'waypoints' && owner(r) && request.resource.data.keys().hasOnly(['payload']) && request.resource.data.payload is string && request.resource.data.payload.size() <= 12000) || (docid == 'spots' && owner(r) && request.resource.data.keys().hasOnly(['payload']) && request.resource.data.payload is string && request.resource.data.payload.size() <= 180000) || (docid == 'destination' && request.resource.data.keys().hasOnly(['uid','name','lat','lon','at']) && request.resource.data.uid == request.auth.uid && request.resource.data.name is string && request.resource.data.name.size() <= 120 && request.resource.data.lat is number && request.resource.data.lat >= -90 && request.resource.data.lat <= 90 && request.resource.data.lon is number && request.resource.data.lon >= -180 && request.resource.data.lon <= 180 && request.resource.data.at is int));
     allow delete: if false;
    }
   }
