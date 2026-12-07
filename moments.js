@@ -26,5 +26,5 @@
  const oldRender=renderGame;renderGame=function(){if(playing(game))ensure(game);oldRender();refresh();};
  const oldNote=noteGoal;noteGoal=function(g,method){oldNote(g,method);refresh();};
  const oldScreen=screen;screen=function(n){if(n!=='play'&&dialog.open)close();oldScreen(n);refresh();};
- setInterval(refresh,1000);document.addEventListener('visibilitychange',refresh);refresh();
+ setInterval(()=>{if(!document.hidden&&playing(game))refresh();},3000);document.addEventListener('visibilitychange',refresh);refresh();
 })();

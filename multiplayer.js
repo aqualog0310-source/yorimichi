@@ -38,5 +38,5 @@ $('partyMode').onchange=()=>{$('partyNote').hidden=$('partyMode').value==='solo'
 $('joinRoomBtn').onclick=()=>openPartyDialog('join');$('partyConfirm').onclick=startParty;
 $('copyInvite').onclick=async()=>{if(!party)return;const link=roomLink(party.id);try{await navigator.clipboard.writeText(link);$('inviteCopyStatus').textContent='招待リンクをコピーしました。';}catch{$('inviteCopyStatus').textContent=link;}};
 const priorNew=$('newBtn').onclick;$('newBtn').onclick=async()=>{await priorNew();if(!$('setup').hidden){detachParty();$('partyMode').value='solo';$('partyNote').hidden=true;}};
-setInterval(()=>{applyRemote();if(game?.party&&party?.id===game.party.id)void syncParty(game);else if(draftRecord?.finished&&draftRecord.party?.id===party?.id&&party)void syncParty(draftRecord);},5000);
+setInterval(()=>{if(document.hidden||!party)return;applyRemote();if(game?.party&&party?.id===game.party.id)void syncParty(game);else if(draftRecord?.finished&&draftRecord.party?.id===party?.id&&party)void syncParty(draftRecord);},5000);
 try{const code=new URL(location.href).searchParams.get('room');if(codePattern.test(code||''))openPartyDialog('join',code);}catch{}
