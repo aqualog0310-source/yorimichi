@@ -3,9 +3,10 @@
  const MAX=30, dialog=$('momentDialog');let ctx=null,revision=0,loading=false;
  const playing=g=>!!g&&game===g&&!g.finished&&!$('play').hidden;
  const delay=(first=false)=>(first?8+Math.random()*10:15+Math.random()*15)*60000;
- function ensure(g){if(!Array.isArray(g.moments))g.moments=[];if(!g.momentSchedule)g.momentSchedule={enabled:true,next:Date.now()+delay(true)};return g.momentSchedule;}
+ function commonNext(g,now=Date.now()){let t=g.started+(8+(g.started%11))*60000,i=0;while(t<=now&&i<1500){t+=(15+((g.started+i*7)%16))*60000;i++;}return t;}
+ function ensure(g){if(!Array.isArray(g.moments))g.moments=[];if(!g.momentSchedule)g.momentSchedule={enabled:true,next:g.party?commonNext(g):Date.now()+delay(true)};return g.momentSchedule;}
  function due(g){const s=ensure(g);return s.enabled!==false&&g.moments.length<MAX&&Date.now()>=s.next;}
- function defer(g){ensure(g).next=Date.now()+delay();void queueDraft(g);}
+ function defer(g){ensure(g).next=g.party?commonNext(g):Date.now()+delay();void queueDraft(g);}
  function available(){return !document.hidden&&!photoBusy&&!goalBusy&&!pauseBusy&&!mapExpanded&&!document.querySelector('dialog[open]');}
  function refresh(){const g=game;if(!playing(g)){$('arrivalActions').hidden=$('momentPrompt').hidden=true;return;}const s=ensure(g);$('arrivalActions').hidden=planJourney(g.plan)==='free';$('arrivalMoment').textContent=g.goalArrival?'到着済み · 記念写真':'ゴールに到着した';$('arrivalMoment').disabled=photoBusy||goalBusy||pauseBusy;$('momentEnabled').checked=s.enabled!==false;$('momentPrompt').hidden=!due(g)||!available()||!!g.goalArrival;}
  function clear(){revision++;ctx=null;loading=false;$('momentPreview').hidden=true;$('momentPreview').removeAttribute('src');$('momentCamera').value='';$('momentLibrary').value='';}
@@ -17,7 +18,7 @@
  function dismiss(){const c=ctx;if(c?.kind==='random'&&playing(c.g))defer(c.g);close();}
  $('arrivalMoment').onclick=()=>{const g=game;if(!playing(g)||!available()||planJourney(g.plan)==='free')return;if(!g.goalArrival){if(!confirm('ゴールに到着しましたか？ 自己申告で到着を記録します。'))return;noteGoal(g,'manual');}open(g,'goal');};
  $('momentOpen').onclick=()=>{if(playing(game)&&due(game))open(game,'random');};$('momentSkip').onclick=()=>{if(playing(game)){defer(game);refresh();}};
- $('momentEnabled').onchange=()=>{if(!playing(game))return;const s=ensure(game);s.enabled=$('momentEnabled').checked;if(s.enabled)s.next=Date.now()+delay(true);void queueDraft(game);refresh();};
+ $('momentEnabled').onchange=()=>{if(!playing(game))return;const s=ensure(game);s.enabled=$('momentEnabled').checked;if(s.enabled)s.next=game.party?commonNext(game):Date.now()+delay(true);void queueDraft(game);refresh();};
  for(const [button,input,camera] of [['momentTake','momentCamera',true],['momentChoose','momentLibrary',false]]){$(button).onclick=()=>{$(input).value='';$(input).click();};$(input).onchange=()=>select($(input).files?.[0],camera);}
  $('momentSave').onclick=()=>commit(false);$('momentFinish').onclick=()=>commit(true);$('momentWithout').onclick=()=>{if(!ctx||loading||!playing(ctx.g))return;const g=ctx.g;close();finishGame(g.goalArrival?'clear':'early');};$('momentLater').onclick=$('momentClose').onclick=dismiss;
  dialog.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
