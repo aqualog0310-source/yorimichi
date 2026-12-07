@@ -123,3 +123,8 @@ body:has(.journal-screen:not([hidden])){background:#fff;color:#26332b}body:has(.
 #viaDialog .dialoghead { gap:8px; }
 #viaDialog .dialoghead button { flex-shrink:0; }
 @media (max-width:360px) { #viaDialog { padding:16px; } #viaDialog #viaSearch { min-width:56px; padding-inline:10px; } }
+
+/* 0.9.8.8: inline itinerary editor on setup step 1 */
+#viaSetupInline{min-width:0;margin:0 0 14px}#viaSetupRows{min-width:0}.via-inline-row{margin-bottom:14px}.via-inline-dot{background:#b38d58}.via-inline-body{min-width:0}.via-inline-field{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:6px}.via-inline-field input{width:100%;min-width:0}.via-inline-field button{width:auto;min-width:58px;margin:0;white-space:nowrap}.via-inline-controls{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;align-items:center}.via-inline-controls button{width:auto;min-width:34px;min-height:36px;margin:0;padding:5px 9px;font-size:12px}.via-inline-map[aria-pressed=true]{background:var(--green);color:white}.via-inline-results button{max-width:100%;white-space:normal;overflow-wrap:anywhere}.via-inline-row .via-drag{touch-action:none;cursor:grab}#viaSetupButton{display:block;width:calc(100% - 22px);margin:0 0 0 22px;min-height:42px;border:1px dashed #aebbad;color:var(--green);font-size:13px;text-align:left;background:transparent}#viaSetupStatus{margin:5px 0 0 22px;overflow-wrap:anywhere}#viaSetupStatus:empty{display:none}
+
+#viaSetupInline .via-inline-field input{margin:0}
