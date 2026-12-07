@@ -112,3 +112,14 @@ body:has(.journal-screen:not([hidden])){background:#fff;color:#26332b}body:has(.
 .collection-ai{margin:12px 0;padding:12px;background:#f5f6f2;border:1px solid var(--line);border-radius:8px}.collection-ai .eyebrow{margin:0}.collection-ai .secondary{margin:5px 0}.collection-ai .inputrow input{min-width:0;flex:1}.collection-ai .inputrow button{flex-shrink:0}.collection-candidate{width:100%;text-align:left;margin:3px 0;background:white}.collection-reference-card{background:#fff;padding:10px;margin:8px 0;border:1px solid var(--line);border-radius:6px;overflow-wrap:anywhere}.collection-reference-card a{display:block;font-size:11px;margin:5px 0}.collection-reference-card p{white-space:pre-line}.collection-ai [hidden]{display:none!important}
 /* v0.9.8.7 waypoint editor */
 #viaDialog{width:min(94vw,480px);max-height:88dvh;overflow:auto}#viaList{display:grid;gap:8px;margin:12px 0}.via-row{border:1px solid #dce2da;border-radius:10px;padding:10px;display:grid;gap:4px}.via-controls{display:flex;flex-wrap:wrap;gap:5px;align-items:center}.via-controls button{width:auto;min-height:40px;padding:6px 10px}.via-drag{touch-action:none;cursor:grab;background:#eef2eb;border:1px solid #dce2da;border-radius:8px}.via-drag:active{cursor:grabbing}#viaResults{display:grid;gap:5px;margin:8px 0}#viaMapCancel:not([hidden]){position:fixed;bottom:90px;left:50%;transform:translateX(-50%);z-index:2000;width:auto;box-shadow:0 2px 12px #0004}#viaSetupButton,#viaLiveButton,#viaSpots{margin:8px 0}.via-history{margin:12px 0}.via-history p{margin:4px 0}
+
+/* v0.9.8.7.1: waypoint dialog layout; keep shared button styles elsewhere */
+#viaDialog { max-width:calc(100vw - 24px); overflow-wrap:anywhere; }
+#viaDialog #viaEdit .inputrow { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px; }
+#viaDialog #viaQuery { width:100%; min-width:0; margin:0; }
+#viaDialog #viaSearch { width:auto; min-width:64px; min-height:44px; margin:0; padding:10px 14px; text-align:center; }
+#viaDialog #viaList, #viaDialog #viaResults, #viaDialog .via-row { min-width:0; }
+#viaDialog #viaResults button { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+#viaDialog .dialoghead { gap:8px; }
+#viaDialog .dialoghead button { flex-shrink:0; }
+@media (max-width:360px) { #viaDialog { padding:16px; } #viaDialog #viaSearch { min-width:56px; padding-inline:10px; } }
