@@ -131,3 +131,5 @@ body:has(.journal-screen:not([hidden])){background:#fff;color:#26332b}body:has(.
 
 /* v0.9.9.2: full-size image workspace, separate from settings. */
 #shareDialog.share-focus[open]{grid-template-rows:auto minmax(0,1fr) auto auto}#shareDialog.share-focus .share-editor-tabs,#shareDialog.share-focus .share-editor-controls{display:none}#shareDialog.share-focus .share-help{display:none}#shareDialog.share-focus #editorStage{min-height:0}#shareDialog .share-editor-header{grid-template-columns:70px minmax(0,1fr) 100px}#shareFocusToggle{font-size:12px;min-height:40px}#editorRefreshSlot{display:flex;flex-direction:column;align-items:center}#shareDialog .share-editor-footer #shareActions:not([hidden]){flex-wrap:wrap}#shareDialog .share-editor-footer #shareActions button{min-width:85px}#shareSaveHelp{flex-wrap:wrap}#shareTouchCanvas{max-width:100%;max-height:100%}
+
+.mission-photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}.mission-photo-grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px}.extra-card details summary{cursor:pointer;padding:8px 0}
